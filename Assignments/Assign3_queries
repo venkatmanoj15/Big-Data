@@ -1,0 +1,390 @@
+1. Upload a file into HDFS. Count number of occurrences of each word in the file.
+   - create a text file in local machine.
+     ```
+     Red green blue
+     red Red green
+     BLUE Green black
+     red green blue
+     ```
+   - create a folder in hdfs and upload the file there (using hadoop fs -put ...).
+   - create external table with single column and the hdfs folder location.
+   - lower case line, split by space, then explode array.
+   - group by word and count.
+   
+   
+sav@savidh-96308-b2:~$ vim colors.txt
+sav@savidh-96308-b2:~$ hadoop fs -mkdir -p /user/hadoop/word_count_file
+sav@savidh-96308-b2:~$ hadoop fs -put colors.txt /user/hadoop/word_count_file/
+sav@savidh-96308-b2:~$ hadoop fs -ls /user/hadoop/word_count_file/
+Found 1 items
+-rw-r--r--   1 sav supergroup         61 2026-04-26 19:53 /user/hadoop/word_count_file/colors.txt
+
+
+CREATE EXTERNAL TABLE wordcount_staging(
+line STRING
+)
+STORED AS TEXTFILE
+LOCATION '/user/hadoop/word_count_file';
+
+SELECT word, COUNT(*) AS count
+FROM (
+    SELECT explode(split(lower(line), ' ')) AS word
+    FROM wordcount_staging
+) a
+GROUP BY word;
+   
+
+INFO  : Total MapReduce CPU Time Spent: 3 seconds 390 msec
+INFO  : Completed executing command(queryId=sav_20260426200031_473ec1b2-effe-4d81-a12a-f7f56591231a); Time taken: 15.594 seconds
+INFO  : OK
++--------+--------+
+|  word  | count  |
++--------+--------+
+| black  | 1      |
+| blue   | 3      |
+| green  | 4      |
+| red    | 4      |
++--------+--------+
+4 rows selected (16.24 seconds)
+
+--------------------------------------------------------------------------------
+
+
+
+
+2. Implement Movie recommendation system.
+   - Example Input Data
+     ```
+     userId,movieId,rating,rtime
+     17,70,3,0
+     35,21,1,0
+     49,19,2,0
+     49,21,1,0
+     49,70,4,0
+     87,19,1,0
+     87,21,2,0
+     98,19,2,0
+     ```
+   - Create pairs of movies rated by same user.
+     ```
+     userId,movie1,rating1,movie2,rating2
+     49,21,1.0,70,4.0
+     49,19,2.0,21,1.0
+     49,19,2.0,70,4.0
+     87,19,1.0,21,2.0
+     ```
+   - Create correlation table.
+     ```
+     movie1,movie2,cnt,cor
+     19,21,2,-1.0
+     19,70,1,0.0
+     21,70,1,0.0
+     ```
+   - Predict Similar movies for given movie Id. Get the recommended movies titles from movies table.
+   - Hints
+     - Start with above small data tables to test accuracy of the steps.
+     - You will need to create new intermediate tables to store results of earlier queries.
+     - For main data use ORC format to speed-up the queries.
+     - You may need to change reducer tasks memory for quicker execution and avoid OutOfMemory errors.
+       - SET mapreduce.reduce.memory.mb = 4096;
+       - SET mapreduce.reduce.java.opts = -Xmx4096m;
+
+
+
+CREATE TABLE ratings_staging(
+userId INT,
+movieId INT,
+rating DOUBLE,
+rtime INT
+)
+ROW FORMAT DELIMITED
+FIELDS TERMINATED BY ','
+STORED AS TEXTFILE
+TBLPROPERTIES ("skip.header.line.count"="1");
+
+LOAD DATA LOCAL INPATH '/home/sav/Desktop/BigData/data/movies/ratings.csv' INTO TABLE ratings_staging;
+
+CREATE TABLE ratings(
+userId INT,
+movieId INT,
+rating DOUBLE,
+rtime INT
+)
+STORED AS ORC;
+
+INSERT INTO ratings
+SELECT * FROM ratings_staging;
+
+
+CREATE TABLE movie_pairs AS
+SELECT 
+a.userId,
+a.movieId AS movie1,
+a.rating AS rating1,
+b.movieId AS movie2,
+b.rating AS rating2
+FROM ratings a
+JOIN ratings b
+ON a.userId = b.userId
+WHERE a.movieId < b.movieId;
+
++---------------------+---------------------+----------------------+---------------------+----------------------+
+| movie_pairs.userid  | movie_pairs.movie1  | movie_pairs.rating1  | movie_pairs.movie2  | movie_pairs.rating2  |
++---------------------+---------------------+----------------------+---------------------+----------------------+
+| 1                   | 31                  | 2.5                  | 1029                | 3.0                  |
+| 1                   | 31                  | 2.5                  | 1061                | 3.0                  |
+| 1                   | 1029                | 3.0                  | 1061                | 3.0                  |
+| 1                   | 31                  | 2.5                  | 1129                | 2.0                  |
+| 1                   | 1029                | 3.0                  | 1129                | 2.0                  |
+| 1                   | 1061                | 3.0                  | 1129                | 2.0                  |
+| 1                   | 31                  | 2.5                  | 1172                | 4.0                  |
+| 1                   | 1029                | 3.0                  | 1172                | 4.0                  |
+| 1                   | 1061                | 3.0                  | 1172                | 4.0                  |
+| 1                   | 1129                | 2.0                  | 1172                | 4.0                  |
++---------------------+---------------------+----------------------+---------------------+----------------------+
+10 rows selected (0.193 seconds)
+
+
+CREATE TABLE movie_corr AS
+SELECT
+movie1,
+movie2,
+COUNT(*) AS cnt,
+CORR(rating1, rating2) AS cor
+FROM movie_pairs
+GROUP BY movie1, movie2;
+
++--------------------+--------------------+-----------------+------------------------+
+| movie_corr.movie1  | movie_corr.movie2  | movie_corr.cnt  |     movie_corr.cor     |
++--------------------+--------------------+-----------------+------------------------+
+| 1                  | 8                  | 2               | NULL                   |
+| 1                  | 10                 | 60              | 0.09679184061555256    |
+| 1                  | 13                 | 6               | 0.5070925528371101     |
+| 1                  | 15                 | 9               | -0.030012252399939068  |
+| 1                  | 17                 | 56              | 0.04821418875234761    |
+| 1                  | 26                 | 5               | -0.19611613513818402   |
+| 1                  | 34                 | 94              | 0.38477359797642247    |
+| 1                  | 36                 | 61              | 0.3448069480436337     |
+| 1                  | 37                 | 1               | NULL                   |
+| 1                  | 42                 | 6               | -0.31622776601683816   |
++--------------------+--------------------+-----------------+------------------------+
+10 rows selected (0.394 seconds)
+
+
+
+--Similar Movie IDs
+
+SELECT *
+FROM movie_corr
+WHERE cnt >= 2 AND cor > 0
+LIMIT 10;
+
+INFO  : Completed executing command(queryId=sav_20260426211921_4ed6a4a6-7db5-4449-8d4a-e4332f752830); Time taken: 0.0 seconds
+INFO  : OK
++--------------------+--------------------+-----------------+----------------------+
+| movie_corr.movie1  | movie_corr.movie2  | movie_corr.cnt  |    movie_corr.cor    |
++--------------------+--------------------+-----------------+----------------------+
+| 1                  | 10                 | 60              | 0.09679184061555256  |
+| 1                  | 13                 | 6               | 0.5070925528371101   |
+| 1                  | 17                 | 56              | 0.04821418875234761  |
+| 1                  | 34                 | 94              | 0.38477359797642247  |
+| 1                  | 36                 | 61              | 0.3448069480436337   |
+| 1                  | 58                 | 24              | 0.13702929934720212  |
+| 1                  | 60                 | 19              | 0.13430233782290055  |
+| 1                  | 69                 | 17              | 0.38954690715730883  |
+| 1                  | 94                 | 14              | 0.1201951695408032   |
+| 1                  | 97                 | 5               | 0.6881023532039753   |
++--------------------+--------------------+-----------------+----------------------+
+10 rows selected (0.236 seconds)
+
+
+-- Recommendations
+
+SELECT 
+m.title,
+c.cor
+FROM movie_corr c
+JOIN movies_csv m
+ON c.movie2 = m.movieId
+WHERE c.movie1 = 19
+ORDER BY c.cor DESC
+LIMIT 15;
+
+
+INFO  : Total MapReduce CPU Time Spent: 7 seconds 690 msec
+INFO  : Completed executing command(queryId=sav_20260426212048_22639d40-302a-4c7f-a8c0-2ac2de4be3fc); Time taken: 21.133 seconds
+INFO  : OK
++------------------------------------------------+---------------------+
+|                    m.title                     |        c.cor        |
++------------------------------------------------+---------------------+
+| Farewell My Concubine (Ba wang bie ji) (1993)  | 1.0000000000000002  |
+| Cops and Robbersons (1994)                     | 1.0000000000000002  |
+| After the Sunset (2004)                        | 1.0000000000000002  |
+| Idle Hands (1999)                              | 1.0000000000000002  |
+| Life of David Gale, The (2003)                 | 1.0000000000000002  |
+| Kate & Leopold (2001)                          | 1.0000000000000002  |
+| Great Outdoors, The (1988)                     | 1.0000000000000002  |
+| Mr. Brooks (2007)                              | 1.0000000000000002  |
+| Joy (2015)                                     | 1.0000000000000002  |
+| Inside Out (2015)                              | 1.0000000000000002  |
+| Stepfather, The (1987)                         | 1.0000000000000002  |
+| Mighty, The (1998)                             | 1.0000000000000002  |
+| Friday After Next (2002)                       | 1.0000000000000002  |
+| Garfield: A Tail of Two Kitties (2006)         | 1.0000000000000002  |
+| Jean de Florette (1986)                        | 1.0000000000000002  |
++------------------------------------------------+---------------------+
+15 rows selected (21.366 seconds)
+
+
+-------------------------------------------------------------------------------------
+
+
+
+3. Execute following queries for movies dataset.
+   1. Upload movies data (movies_caret.csv) into HDFS directory (not in hive warehouse).
+   2. Create external table movies1 with schema - `id INT, title STRING, genres STRING`.
+      - Find number of 'Action' movies.
+   3. Create external table movies2 with schema - `id INT, title STRING, genres ARRAY<STRING>`.
+      - Find number of movies having single genre.
+      
+      
+hadoop fs -mkdir -p /user/hadoop/movies_data
+hadoop fs -put /home/sav/Desktop/BigData/data/movies/movies_caret.csv /user/hadoop/movies_data/
+
+
+CREATE EXTERNAL TABLE movies1(
+id INT,
+title STRING,
+genres STRING
+)
+ROW FORMAT DELIMITED
+FIELDS TERMINATED BY '^'
+STORED AS TEXTFILE
+LOCATION '/user/hadoop/movies_data';
+
+
+SELECT COUNT(*) AS action_movies
+FROM movies1
+WHERE genres LIKE '%Action%';
+
+
+INFO  : Total MapReduce CPU Time Spent: 3 seconds 800 msec
+INFO  : Completed executing command(queryId=sav_20260426213452_0b4fb8ab-c109-4f17-9010-6f629d6e2fe8); Time taken: 14.2 seconds
+INFO  : OK
++----------------+
+| action_movies  |
++----------------+
+| 1545           |
++----------------+
+1 row selected (14.413 seconds)
+
+
+
+CREATE EXTERNAL TABLE movies2(
+id INT,
+title STRING,
+genres ARRAY<STRING>
+)
+ROW FORMAT DELIMITED
+FIELDS TERMINATED BY '^'
+COLLECTION ITEMS TERMINATED BY '|'
+STORED AS TEXTFILE
+LOCATION '/user/hadoop/movies_data';
+
+
+SELECT COUNT(*) AS single_genre_movies
+FROM movies2
+WHERE size(genres) = 1;
+      
+INFO  : Total MapReduce CPU Time Spent: 3 seconds 950 msec
+INFO  : Completed executing command(queryId=sav_20260426213633_7b30e702-1b01-46bd-b10c-4eb873e2963f); Time taken: 14.718 seconds
+INFO  : OK
++----------------------+
+| single_genre_movies  |
++----------------------+
+| 2794                 |
++----------------------+
+1 row selected (14.863 seconds)
+      
+----------------------------------------------------------------------------------------
+
+
+
+4. Upload busstops.json data into HDFS directory. Then create hive external table to fetch data using JsonSerDe.
+   ```
+   {"_id":{"$oid":"5a0720b478597fc11004d951"},"stop":"Non-BRTS","code":"103B-D-04","seq":4.0,"stage":1.0,"name":"Aranyeshwar Corner","location":{"type":"Point","coordinates":[73.857675,18.486381]}}
+   ```
+   ```
+   location STRUCT<type:STRING, coordinates:ARRAY<DOUBLE>>
+   ```
+   ```
+   When column-name have special charatcters like _ or $, they should be encapsulated in `back-quotes`.
+   ```
+   
+   
+hadoop fs -mkdir -p /user/hadoop/busstops_data
+hadoop fs -put /home/sav/Desktop/BigData/data/bus.json /user/hadoop/busstops_data/
+
+
+CREATE EXTERNAL TABLE busstops(
+  `_id` STRUCT<`$oid`:STRING>,
+  stop STRING,
+  code STRING,
+  seq DOUBLE,
+  stage DOUBLE,
+  name STRING,
+  location STRUCT<
+    type:STRING,
+    coordinates:ARRAY<DOUBLE>
+  >
+)
+ROW FORMAT SERDE 'org.apache.hive.hcatalog.data.JsonSerDe'
+STORED AS TEXTFILE
+LOCATION '/user/hadoop/busstops_data';
+
+SELECT * FROM busstops LIMIT 10;
+
+
++--------------------------------------+----------------+----------------+---------------+-----------------+--------------------------+----------------------------------------------------+
+|             busstops._id             | busstops.stop  | busstops.code  | busstops.seq  | busstops.stage  |      busstops.name       |                 busstops.location                  |
++--------------------------------------+----------------+----------------+---------------+-----------------+--------------------------+----------------------------------------------------+
+| {"$oid":"5a0720b478597fc11004d951"}  | Non-BRTS       | 103B-D-04      | 4.0           | 1.0             | Aranyeshwar Corner       | {"type":"Point","coordinates":[73.857675,18.486381]} |
+| {"$oid":"5a0720b478597fc11004d952"}  | Non-BRTS       | 103B-D-05      | 5.0           | 2.0             | Natubaug                 | {"type":"Point","coordinates":[73.857167,18.48103]} |
+| {"$oid":"5a0720b478597fc11004d953"}  | Non-BRTS       | 103B-D-07      | 7.0           | 2.0             | Shankar Maharaj Math     | {"type":"Point","coordinates":[73.857234,18.470738]} |
+| {"$oid":"5a0720b478597fc11004d954"}  | Non-BRTS       | 103B-D-06      | 6.0           | 2.0             | Padmawati                | {"type":"Point","coordinates":[73.857244,18.477347]} |
+| {"$oid":"5a0720b478597fc11004d955"}  | Non-BRTS       | 103B-D-08      | 8.0           | 3.0             | Balajinagar              | {"type":"Point","coordinates":[73.858154,18.464405]} |
+| {"$oid":"5a0720b478597fc11004d95b"}  | Non-BRTS       | 103B-D-09      | 9.0           | 3.0             | Bharati Vidyapeeth Gate  | {"type":"Point","coordinates":[73.8582,18.457434]} |
+| {"$oid":"5a0720b478597fc11004d95d"}  | Non-BRTS       | 103B-U-03      | 3.0           | 1.0             | Bharati Vidyapeeth Gate  | {"type":"Point","coordinates":[73.858154,18.457616]} |
+| {"$oid":"5a0720b478597fc11004d95e"}  | Non-BRTS       | 103B-U-04      | 4.0           | 2.0             | Balajinagar              | {"type":"Point","coordinates":[73.857973,18.464558]} |
+| {"$oid":"5a0720b478597fc11004d95f"}  | Non-BRTS       | 103B-U-05      | 5.0           | 2.0             | Shankar Maharaj Math     | {"type":"Point","coordinates":[73.857067,18.470349]} |
++--------------------------------------+----------------+----------------+---------------+-----------------+--------------------------+----------------------------------------------------+
+9 rows selected (0.16 seconds)
+
+
+
+SELECT 
+  `_id`.`$oid` AS id,
+  name,
+  location.type,
+  location.coordinates[0] AS longitude,
+  location.coordinates[1] AS latitude
+FROM busstops;
+
+
+INFO  : Completed executing command(queryId=sav_20260426214512_b6ab0bce-c53c-43a6-b931-ad78417037dd); Time taken: 0.001 seconds
+INFO  : OK
++---------------------------+--------------------------+--------+------------+------------+
+|            id             |           name           |  type  | longitude  |  latitude  |
++---------------------------+--------------------------+--------+------------+------------+
+| 5a0720b478597fc11004d951  | Aranyeshwar Corner       | Point  | 73.857675  | 18.486381  |
+| 5a0720b478597fc11004d952  | Natubaug                 | Point  | 73.857167  | 18.48103   |
+| 5a0720b478597fc11004d953  | Shankar Maharaj Math     | Point  | 73.857234  | 18.470738  |
+| 5a0720b478597fc11004d954  | Padmawati                | Point  | 73.857244  | 18.477347  |
+| 5a0720b478597fc11004d955  | Balajinagar              | Point  | 73.858154  | 18.464405  |
+| 5a0720b478597fc11004d95b  | Bharati Vidyapeeth Gate  | Point  | 73.8582    | 18.457434  |
+| 5a0720b478597fc11004d95d  | Bharati Vidyapeeth Gate  | Point  | 73.858154  | 18.457616  |
+| 5a0720b478597fc11004d95e  | Balajinagar              | Point  | 73.857973  | 18.464558  |
+| 5a0720b478597fc11004d95f  | Shankar Maharaj Math     | Point  | 73.857067  | 18.470349  |
++---------------------------+--------------------------+--------+------------+------------+
+9 rows selected (0.123 seconds)
+

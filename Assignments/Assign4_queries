@@ -1,0 +1,489 @@
+1. Create a transactional ORC table "ﬁre_data" with appropriate data types partitioned by city and buckted by call number into 4 buckets. Load data from staging table into this table.
+
+
+head -2 Downloads/Fire_Department_Calls_for_Service.csv 
+
+Call Number,Unit ID,Incident Number,Call Type,Call Date,Watch Date,Received DtTm,Entry DtTm,Dispatch DtTm,Response DtTm,On Scene DtTm,Transport DtTm,Hospital DtTm,Call Final Disposition,Available DtTm,Address,City,Zipcode of Incident,Battalion,Station Area,Box,Original Priority,Priority,Final Priority,ALS Unit,Call Type Group,Number of Alarms,Unit Type,Unit sequence in call dispatch,Fire Prevention District,Supervisor District,Neighborhooods - Analysis Boundaries,RowID,case_location,data_as_of,data_loaded_at,Analysis Neighborhoods
+
+080670268,82,08020924,Medical Incident,03/07/2008,03/07/2008,03/07/2008 04:05:37 PM,03/07/2008 04:06:05 PM,03/07/2008 04:06:59 PM,,,,,SFPD,03/07/2008 04:08:33 PM,900 Block of MARKET ST,SF,94102,B03,01,1364,2,2,2,true,,1,MEDIC,1,3,6,Tenderloin,080670268-82,POINT (-122.408595110869 37.783706930155),,11/30/2023 09:35:04 AM,36
+
+
+
+hadoop fs -mkdir -p /user/hadoop/fire_data_staging
+hadoop fs -put /home/sav/Downloads/Fire_Department_Calls_for_Service.csv  /user/hadoop/fire_data_staging/
+
+
+
+CREATE EXTERNAL TABLE fire_staging(
+  `Call Number` STRING,
+  `Unit ID` STRING,
+  `Incident Number` STRING,
+  `Call Type` STRING,
+  `Call Date` STRING,
+  `Watch Date` STRING,
+  `Received DtTm` STRING,
+  `Entry DtTm` STRING,
+  `Dispatch DtTm` STRING,
+  `Response DtTm` STRING,
+  `On Scene DtTm` STRING,
+  `Transport DtTm` STRING,
+  `Hospital DtTm` STRING,
+  `Call Final Disposition` STRING,
+  `Available DtTm` STRING,
+  `Address` STRING,
+  `City` STRING,
+  `Zipcode of Incident` STRING,
+  `Battalion` STRING,
+  `Station Area` STRING,
+  `Box` STRING,
+  `Original Priority` STRING,
+  `Priority` STRING,
+  `Final Priority` STRING,
+  `ALS Unit` STRING,
+  `Call Type Group` STRING,
+  `Number of Alarms` STRING,
+  `Unit Type` STRING,
+  `Unit sequence in call dispatch` STRING,
+  `Fire Prevention District` STRING,
+  `Supervisor District` STRING,
+  `Neighborhooods - Analysis Boundaries` STRING,
+  `RowID` STRING,
+  `case_location` STRING,
+  `data_as_of` STRING,
+  `data_loaded_at` STRING,
+  `Analysis Neighborhoods` STRING
+)
+ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
+WITH SERDEPROPERTIES (
+  "separatorChar" = ",",
+  "quoteChar"     = "\""
+)
+STORED AS TEXTFILE
+LOCATION '/user/hadoop/fire_data_staging';
+
+
+
+CREATE TABLE fire_data(
+  call_number BIGINT,
+  unit_id STRING,
+  incident_number BIGINT,
+  call_type STRING,
+  call_date DATE,
+  watch_date DATE,
+  received_dttm TIMESTAMP,
+  entry_dttm TIMESTAMP,
+  dispatch_dttm TIMESTAMP,
+  response_dttm TIMESTAMP,
+  on_scene_dttm TIMESTAMP,
+  transport_dttm TIMESTAMP,
+  hospital_dttm TIMESTAMP,
+  call_final_disposition STRING,
+  available_dttm TIMESTAMP,
+  address STRING,
+  zipcode INT,
+  battalion STRING,
+  station_area STRING,
+  box STRING,
+  original_priority STRING,
+  priority STRING,
+  final_priority STRING,
+  als_unit BOOLEAN,
+  call_type_group STRING,
+  number_of_alarms INT,
+  unit_type STRING,
+  unit_sequence_in_call_dispatch INT,
+  fire_prevention_district STRING,
+  supervisor_district STRING,
+  `neighborhooods_analysis_boundaries` STRING,
+  row_id STRING,
+  case_location STRING,
+  data_as_of TIMESTAMP,
+  data_loaded_at TIMESTAMP,
+  analysis_neighborhoods STRING
+)
+PARTITIONED BY (city STRING)
+CLUSTERED BY (call_number) INTO 4 BUCKETS
+STORED AS ORC
+TBLPROPERTIES ('transactional'='true');
+
+
+INSERT INTO fire_data PARTITION(city)
+SELECT
+  CAST(`Call Number` AS BIGINT),
+  `Unit ID`,
+  CAST(`Incident Number` AS BIGINT),
+  `Call Type`,
+
+  TO_DATE(from_unixtime(unix_timestamp(`Call Date`, 'MM/dd/yyyy'))),
+  TO_DATE(from_unixtime(unix_timestamp(`Watch Date`, 'MM/dd/yyyy'))),
+
+  from_unixtime(unix_timestamp(`Received DtTm`, 'MM/dd/yyyy hh:mm:ss a')),
+  from_unixtime(unix_timestamp(`Entry DtTm`, 'MM/dd/yyyy hh:mm:ss a')),
+  from_unixtime(unix_timestamp(`Dispatch DtTm`, 'MM/dd/yyyy hh:mm:ss a')),
+  from_unixtime(unix_timestamp(`Response DtTm`, 'MM/dd/yyyy hh:mm:ss a')),
+  from_unixtime(unix_timestamp(`On Scene DtTm`, 'MM/dd/yyyy hh:mm:ss a')),
+  from_unixtime(unix_timestamp(`Transport DtTm`, 'MM/dd/yyyy hh:mm:ss a')),
+  from_unixtime(unix_timestamp(`Hospital DtTm`, 'MM/dd/yyyy hh:mm:ss a')),
+
+  `Call Final Disposition`,
+
+  from_unixtime(unix_timestamp(`Available DtTm`, 'MM/dd/yyyy hh:mm:ss a')),
+
+  `Address`,
+  CAST(`Zipcode of Incident` AS INT),
+  `Battalion`,
+  `Station Area`,
+  `Box`,
+  `Original Priority`,
+  `Priority`,
+  `Final Priority`,
+  CASE WHEN `ALS Unit` = 'TRUE' THEN true ELSE false END,
+  `Call Type Group`,
+  CAST(`Number of Alarms` AS INT),
+  `Unit Type`,
+  CAST(`Unit sequence in call dispatch` AS INT),
+  `Fire Prevention District`,
+  `Supervisor District`,
+  `Neighborhooods - Analysis Boundaries`,
+  `RowID`,
+  `case_location`,
+
+  from_unixtime(unix_timestamp(`data_as_of`, 'MM/dd/yyyy hh:mm:ss a')),
+  from_unixtime(unix_timestamp(`data_loaded_at`, 'MM/dd/yyyy hh:mm:ss a')),
+
+  `Analysis Neighborhoods`,
+  `City`
+FROM fire_staging;
+
+
+
+2. Execute following queries on ﬁre dataset.
+
+1. How many distinct types of calls were made to the ﬁre department?
+
+SELECT COUNT(DISTINCT call_type) AS distinct_call_types
+FROM fire_data;
+
+INFO  : Total MapReduce CPU Time Spent: 5 minutes 53 seconds 230 msec
+INFO  : Completed executing command(queryId=sav_20260427002400_763b7f76-e205-4628-8c83-121f45107011); Time taken: 91.008 seconds
+INFO  : OK
++----------------------+
+| distinct_call_types  |
++----------------------+
+| 34                   |
++----------------------+
+1 row selected (91.251 seconds)
+
+
+
+2. What are distinct types of calls made to the ﬁre department?
+
+SELECT DISTINCT call_type FROM fire_data;
+
+INFO  : Total MapReduce CPU Time Spent: 5 minutes 57 seconds 250 msec
+INFO  : Completed executing command(queryId=sav_20260427002612_1e4cb2cb-53e9-4815-896b-57628e4cc4df); Time taken: 96.455 seconds
+INFO  : OK
++-----------------------------------------------+
+|                   call_type                   |
++-----------------------------------------------+
+| Administrative                                |
+| Aircraft Emergency                            |
+| Alarms                                        |
+| Assist Police                                 |
+| Call Type                                     |
+| Citizen Assist / Service Call                 |
+| Confined Space / Structure Collapse           |
+| Electrical Hazard                             |
+| Elevator / Escalator Rescue                   |
+| Explosion                                     |
+| Extrication / Entrapped (Machinery, Vehicle)  |
+| Fuel Spill                                    |
+| Gas Leak (Natural and LP Gases)               |
+| HazMat                                        |
+| High Angle Rescue                             |
+| Industrial Accidents                          |
+| Lightning Strike (Investigation)              |
+| Marine Fire                                   |
+| Medical Incident                              |
+| Mutual Aid / Assist Outside Agency            |
+| Odor (Strange / Unknown)                      |
+| Oil Spill                                     |
+| Other                                         |
+| Outside Fire                                  |
+| Smoke Investigation (Outside)                 |
+| Structure Fire                                |
+| Structure Fire / Smoke in Building            |
+| Suspicious Package                            |
+| Traffic Collision                             |
+| Train / Rail Fire                             |
+| Train / Rail Incident                         |
+| Vehicle Fire                                  |
+| Water Rescue                                  |
+| Watercraft in Distress                        |
++-----------------------------------------------+
+34 rows selected (96.798 seconds)
+
+
+
+3. Find out all responses for delayed times greater than 5 mins?
+
+SELECT COUNT(*) FROM fire_data
+WHERE (unix_timestamp(response_dttm) - unix_timestamp(dispatch_dttm)) / 60 > 5;
+
+INFO  : Total MapReduce CPU Time Spent: 8 minutes 57 seconds 580 msec
+INFO  : Completed executing command(queryId=sav_20260427011338_124a3fa3-0572-4bdb-9872-3abe3bd9e4eb); Time taken: 121.667 seconds
+INFO  : OK
++---------+
+|   _c0   |
++---------+
+| 110213  |
++---------+
+1 row selected (121.953 seconds)
+
+
+
+4. What were the most common call types?
+
+SELECT call_type, COUNT(*) AS total_calls
+FROM fire_data
+GROUP BY call_type
+ORDER BY total_calls DESC;
+
+INFO  : Total MapReduce CPU Time Spent: 6 minutes 5 seconds 270 msec
+INFO  : Completed executing command(queryId=sav_20260427003535_ebf3c60c-72f3-414d-84ab-099062166dd2); Time taken: 113.719 seconds
+INFO  : OK
++-----------------------------------------------+--------------+
+|                   call_type                   | total_calls  |
++-----------------------------------------------+--------------+
+| Medical Incident                              | 4247943      |
+| Alarms                                        | 720968       |
+| Structure Fire                                | 714873       |
+| Traffic Collision                             | 259541       |
+| Other                                         | 110855       |
+| Citizen Assist / Service Call                 | 96222        |
+| Outside Fire                                  | 85967        |
+| Water Rescue                                  | 34061        |
+| Gas Leak (Natural and LP Gases)               | 30484        |
+| Vehicle Fire                                  | 28378        |
+| Electrical Hazard                             | 21907        |
+| Structure Fire / Smoke in Building            | 18894        |
+| Elevator / Escalator Rescue                   | 17952        |
+| Smoke Investigation (Outside)                 | 14613        |
+| Odor (Strange / Unknown)                      | 13673        |
+| Fuel Spill                                    | 7038         |
+| HazMat                                        | 4399         |
+| Industrial Accidents                          | 3333         |
+| Explosion                                     | 3067         |
+| Train / Rail Incident                         | 1715         |
+| Aircraft Emergency                            | 1512         |
+| Assist Police                                 | 1508         |
+| High Angle Rescue                             | 1456         |
+| Watercraft in Distress                        | 1237         |
+| Extrication / Entrapped (Machinery, Vehicle)  | 935          |
+| Confined Space / Structure Collapse           | 791          |
+| Mutual Aid / Assist Outside Agency            | 626          |
+| Oil Spill                                     | 518          |
+| Marine Fire                                   | 508          |
+| Suspicious Package                            | 368          |
+| Administrative                                | 345          |
+| Train / Rail Fire                             | 120          |
+| Lightning Strike (Investigation)              | 21           |
+| Call Type                                     | 1            |
++-----------------------------------------------+--------------+
+34 rows selected (113.914 seconds)
+
+
+
+5. What zip codes accounted for the most common calls?
+
+SELECT zipcode, COUNT(*) AS total_calls
+FROM fire_data
+GROUP BY zipcode
+ORDER BY total_calls DESC;
+
+INFO  : Total MapReduce CPU Time Spent: 6 minutes 3 seconds 180 msec
+INFO  : Completed executing command(queryId=sav_20260427003834_6e177aad-713a-4d87-a3ee-b6125117d9af); Time taken: 115.202 seconds
+INFO  : OK
++----------+--------------+
+| zipcode  | total_calls  |
++----------+--------------+
+| 94102    | 823362       |
+| 94103    | 798508       |
+| 94109    | 557148       |
+| 94110    | 534649       |
+| 94124    | 336232       |
+| 94112    | 297713       |
+| 94115    | 283076       |
+| 94107    | 251806       |
+| 94122    | 226061       |
+| 94133    | 221236       |
+| 94117    | 212142       |
+| 94114    | 190632       |
+| 94118    | 186841       |
+| 94134    | 174350       |
+| 94121    | 169000       |
+| 94132    | 154624       |
+| 94105    | 152694       |
+| 94108    | 145738       |
+| 94123    | 137087       |
+| 94116    | 136206       |
+| 94131    | 117966       |
+| 94111    | 106336       |
+| 94127    | 65187        |
+| 94104    | 44983        |
+| 94130    | 43811        |
+| 94158    | 38979        |
+| 94129    | 24448        |
+| NULL     | 15014        |
++----------+--------------+
+28 rows selected (115.399 seconds)
+
+
+
+6. What San Francisco neighborhoods are in the zip codes 94102 and 94103?
+
+SELECT DISTINCT analysis_neighborhoods
+FROM fire_data
+WHERE zipcode IN (94102, 94103);
+
+INFO  : Total MapReduce CPU Time Spent: 8 minutes 19 seconds 480 msec
+INFO  : Completed executing command(queryId=sav_20260427004131_05a98cf6-ab9b-491e-a623-b4bfeebedbac); Time taken: 108.903 seconds
+INFO  : OK
++-------------------------+
+| analysis_neighborhoods  |
++-------------------------+
+| 20                      |
+| 21                      |
+| 26                      |
+| 34                      |
+| 36                      |
+| 39                      |
+| 4                       |
+| 5                       |
+| 8                       |
+| 9                       |
++-------------------------+
+11 rows selected (109.075 seconds)
+
+
+7. What was the sum of all calls, average, min, and max of the call response times?
+
+SELECT
+  SUM((unix_timestamp(response_dttm) - unix_timestamp(dispatch_dttm)) / 60) AS total_minutes,
+  AVG((unix_timestamp(response_dttm) - unix_timestamp(dispatch_dttm)) / 60) AS avg_minutes,
+  MIN((unix_timestamp(response_dttm) - unix_timestamp(dispatch_dttm)) / 60) AS min_minutes,
+  MAX((unix_timestamp(response_dttm) - unix_timestamp(dispatch_dttm)) / 60) AS max_minutes
+FROM fire_data;
+
+INFO  : Total MapReduce CPU Time Spent: 6 minutes 42 seconds 610 msec
+INFO  : Completed executing command(queryId=sav_20260427080911_4a404846-fb71-4dc9-b899-251c4fcf9437); Time taken: 106.315 seconds
+INFO  : OK
++--------------------+---------------------+---------------------+---------------------+
+|   total_minutes    |     avg_minutes     |     min_minutes     |     max_minutes     |
++--------------------+---------------------+---------------------+---------------------+
+| 8190386.983331633  | 1.3644784537260635  | -717.3666666666667  | 1878.8666666666666  |
++--------------------+---------------------+---------------------+---------------------+
+1 row selected (107.256 seconds)
+
+
+
+8. How many distinct years of data are in the CSV ﬁle?
+
+SELECT COUNT(DISTINCT YEAR(call_date)) AS distinct_years FROM fire_data;
+
+INFO  : Total MapReduce CPU Time Spent: 9 minutes 6 seconds 630 msec
+INFO  : Completed executing command(queryId=sav_20260427081130_32009163-e1aa-43be-a204-8cb27b17aaf5); Time taken: 109.643 seconds
+INFO  : OK
++-----------------+
+| distinct_years  |
++-----------------+
+| 24              |
++-----------------+
+1 row selected (109.904 seconds)
+
+
+
+9. What week of the year in 2018 had the most ﬁre calls?
+
+SELECT 
+  weekofyear(call_date) AS week,
+  COUNT(*) AS total_calls
+FROM fire_data
+WHERE YEAR(call_date) = 2018
+GROUP BY weekofyear(call_date)
+ORDER BY total_calls DESC
+LIMIT 1;
+
+INFO  : Total MapReduce CPU Time Spent: 8 minutes 50 seconds 740 msec
+INFO  : Completed executing command(queryId=sav_20260427081342_9ca01ae1-84bb-4937-93c7-bca8a3c76010); Time taken: 133.748 seconds
+INFO  : OK
++-------+--------------+
+| week  | total_calls  |
++-------+--------------+
+| 1     | 7545         |
++-------+--------------+
+1 row selected (134.1 seconds)
+
+
+
+10. What neighborhoods in San Francisco had the worst response time in 2018?
+
+SELECT 
+  analysis_neighborhoods,
+  AVG((unix_timestamp(response_dttm) - unix_timestamp(dispatch_dttm)) / 60) AS avg_response_time
+FROM fire_data
+WHERE YEAR(call_date) = 2018
+GROUP BY analysis_neighborhoods
+ORDER BY avg_response_time DESC;
+
+INFO  : Total MapReduce CPU Time Spent: 9 minutes 3 seconds 180 msec
+INFO  : Completed executing command(queryId=sav_20260427081619_70759982-4d09-4884-841b-c266c10bd687); Time taken: 141.333 seconds
+INFO  : OK
++-------------------------+---------------------+
+| analysis_neighborhoods  |  avg_response_time  |
++-------------------------+---------------------+
+| 37                      | 1.5846910755148735  |
+| 27                      | 1.4600787918581752  |
+| 19                      | 1.1731662024141134  |
+| 38                      | 1.1432302405498287  |
+| 17                      | 1.122089947089947   |
+| 10                      | 1.1175888888888896  |
+| 33                      | 1.0988571428571425  |
+| 26                      | 1.0682648401826498  |
+| 1                       | 1.0639842608942085  |
+| 16                      | 1.0633504732096286  |
+| 2                       | 1.0580771857923497  |
+| 13                      | 1.0574475230898401  |
+| 25                      | 1.0505202852800208  |
+| 6                       | 1.043592807556616   |
+| 40                      | 1.0400614566134667  |
+| 4                       | 1.0329966680549776  |
+| 32                      | 1.0309119069205204  |
+| 22                      | 1.0301542036332922  |
+| 41                      | 1.0268886077283979  |
+| 14                      | 1.0140977024314082  |
+| 8                       | 1.0026692567810631  |
+| 35                      | 1.0021122143124757  |
+| 12                      | 0.9914567467291547  |
+| 9                       | 0.9903334647911998  |
+| 18                      | 0.9774507055415385  |
+| 30                      | 0.9662208103438659  |
+| 28                      | 0.9634790100250641  |
+| 24                      | 0.9621942963527133  |
+| 31                      | 0.9572495374041767  |
+| 23                      | 0.9556882203959276  |
+| 11                      | 0.9485931011102643  |
+| 5                       | 0.9480007473841529  |
+| 29                      | 0.9420624823296563  |
+| 21                      | 0.9330852245124552  |
+| 7                       | 0.9329045824457917  |
+| 39                      | 0.9303300140431485  |
+| 3                       | 0.9169807792984833  |
+| 20                      | 0.8809946179449062  |
+| 34                      | 0.8801065879165083  |
+| 15                      | 0.8663482733284358  |
+|                         | 0.863888888888889   |
+| 36                      | 0.8234696286503476  |
++-------------------------+---------------------+
+42 rows selected (141.56 seconds)
+

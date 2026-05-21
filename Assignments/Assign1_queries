@@ -1,0 +1,220 @@
+A. Retrieve the names of all customers who made a purchase
+
+SELECT DISTINCT c.Name
+FROM Customers c
+JOIN Sales s ON c.CustomerID = s.CustomerID;
+
+INFO  : Total MapReduce CPU Time Spent: 3 seconds 840 msec
+INFO  : Completed executing command(queryId=sav_20260423234147_43cb1cd0-52bf-44d6-b48f-c33232c7ffc2); Time taken: 17.462 seconds
+INFO  : OK
++----------------+
+|     c.name     |
++----------------+
+| Alice Brown    |
+| Bob Johnson    |
+| Charlie Davis  |
+| Jane Smith     |
+| John Doe       |
++----------------+
+5 rows selected (17.979 seconds)
+
+
+
+
+B. List the products and their total sales amounts for a given date range
+
+SELECT p.ProductName, SUM(s.TotalAmount) AS TotalSales
+FROM Sales s
+JOIN Products p ON s.ProductID = p.ProductID
+WHERE s.SaleDate BETWEEN '2023-01-01' AND '2023-02-28'
+GROUP BY p.ProductName;
+
+INFO  : Total MapReduce CPU Time Spent: 4 seconds 180 msec
+INFO  : Completed executing command(queryId=sav_20260423234308_f60b9d2d-ce6f-4c07-a4c2-c9b14ca64426); Time taken: 17.22 seconds
+INFO  : OK
++----------------+-------------+
+| p.productname  | totalsales  |
++----------------+-------------+
+| Bookshelf      | 150.00      |
+| Laptop         | 1600.00     |
+| Shoes          | 100.00      |
+| Smartphone     | 400.00      |
+| T-shirt        | 60.00       |
++----------------+-------------+
+5 rows selected (17.438 seconds)
+
+
+
+
+C. Find the total sales amount for each product category
+
+SELECT p.Category, SUM(s.TotalAmount) AS TotalSales
+FROM Sales s
+JOIN Products p ON s.ProductID = p.ProductID
+GROUP BY p.Category;
+
+INFO  : Total MapReduce CPU Time Spent: 3 seconds 750 msec
+INFO  : Completed executing command(queryId=sav_20260423234445_802395ac-89b8-4cac-aca1-b94680195a0f); Time taken: 17.386 seconds
+INFO  : OK
++--------------+-------------+
+|  p.category  | totalsales  |
++--------------+-------------+
+| Clothing     | 60.00       |
+| Electronics  | 2000.00     |
+| Footwear     | 100.00      |
+| Furniture    | 150.00      |
++--------------+-------------+
+4 rows selected (17.557 seconds)
+
+
+
+
+D. Identify the customers who made purchases in a specific city
+
+SELECT DISTINCT c.Name
+FROM Customers c
+JOIN Sales s ON c.CustomerID = s.CustomerID
+JOIN Locations l ON c.LocationID = l.LocationID
+WHERE l.City = 'Pune';
+
+INFO  : Total MapReduce CPU Time Spent: 3 seconds 980 msec
+INFO  : Completed executing command(queryId=sav_20260423234529_3dd0b90e-317b-46cd-9fd2-0b4e34b80c18); Time taken: 18.282 seconds
+INFO  : OK
++--------------+
+|    c.name    |
++--------------+
+| Bob Johnson  |
+| John Doe     |
++--------------+
+2 rows selected (18.625 seconds)
+
+
+
+
+E. Calculate the average age of customers who bought 'Electronics'
+
+SELECT AVG(c.Age) AS AvgAge
+FROM Customers c
+JOIN Sales s ON c.CustomerID = s.CustomerID
+JOIN Products p ON s.ProductID = p.ProductID
+WHERE p.Category = 'Electronics';
+
+INFO  : Total MapReduce CPU Time Spent: 4 seconds 30 msec
+INFO  : Completed executing command(queryId=sav_20260423234640_eb770bbd-00ca-4528-a8b0-4c10355aba44); Time taken: 18.321 seconds
+INFO  : OK
++---------+
+| avgage  |
++---------+
+| 32.5    |
++---------+
+1 row selected (18.612 seconds)
+
+
+
+
+F. List the top 3 products based on total sales amount
+
+SELECT p.ProductName, SUM(s.TotalAmount) AS TotalSales
+FROM Sales s
+JOIN Products p ON s.ProductID = p.ProductID
+GROUP BY p.ProductName
+ORDER BY TotalSales DESC
+LIMIT 3;
+
+INFO  : Total MapReduce CPU Time Spent: 6 seconds 70 msec
+INFO  : Completed executing command(queryId=sav_20260423234731_fe8712b7-184c-48b6-af45-2476e33473c3); Time taken: 35.697 seconds
+INFO  : OK
++----------------+-------------+
+| p.productname  | totalsales  |
++----------------+-------------+
+| Laptop         | 1600.00     |
+| Smartphone     | 400.00      |
+| Bookshelf      | 150.00      |
++----------------+-------------+
+3 rows selected (35.899 seconds)
+
+
+
+
+G. Find the total sales amount for each month
+
+SELECT DATE_FORMAT(SaleDate, 'yyyy-MM') AS Month, 
+       SUM(TotalAmount) AS TotalSales
+FROM Sales
+GROUP BY DATE_FORMAT(SaleDate, 'yyyy-MM');
+
+INFO  : Total MapReduce CPU Time Spent: 3 seconds 470 msec
+INFO  : Completed executing command(queryId=sav_20260423234848_a3d77a76-8a2f-4f1c-bd52-c64817bb0383); Time taken: 15.554 seconds
+INFO  : OK
++----------+-------------+
+|  month   | totalsales  |
++----------+-------------+
+| 2023-01  | 2060.00     |
+| 2023-02  | 250.00      |
++----------+-------------+
+2 rows selected (15.693 seconds)
+
+
+
+
+H. Identify the products with no sales
+
+SELECT p.ProductName
+FROM Products p
+LEFT JOIN Sales s ON p.ProductID = s.ProductID
+WHERE s.ProductID IS NULL;
+
+INFO  : Total MapReduce CPU Time Spent: 1 seconds 830 msec
+INFO  : Completed executing command(queryId=sav_20260423234951_39518891-3a6b-440c-917a-984eb67bd9ac); Time taken: 13.078 seconds
+INFO  : OK
++----------------+
+| p.productname  |
++----------------+
++----------------+
+No rows selected (13.267 seconds)
+
+
+
+
+I. Calculate the total sales amount for each state
+
+SELECT l.State, SUM(s.TotalAmount) AS TotalSales
+FROM Sales s
+JOIN Customers c ON s.CustomerID = c.CustomerID
+JOIN Locations l ON c.LocationID = l.LocationID
+GROUP BY l.State;
+
+INFO  : Total MapReduce CPU Time Spent: 4 seconds 160 msec
+INFO  : Completed executing command(queryId=sav_20260423235103_761c3b6c-5e70-4665-aef3-7f8284ac47dc); Time taken: 17.42 seconds
+INFO  : OK
++--------------+-------------+
+|   l.state    | totalsales  |
++--------------+-------------+
+| Karnataka    | 100.00      |
+| Maharashtra  | 2210.00     |
++--------------+-------------+
+2 rows selected (17.718 seconds)
+
+
+
+
+J. Retrieve customer names and their highest purchase amount
+
+SELECT c.Name, MAX(s.TotalAmount) AS HighestPurchase
+FROM Customers c
+JOIN Sales s ON c.CustomerID = s.CustomerID
+GROUP BY c.Name;
+
+INFO  : Total MapReduce CPU Time Spent: 3 seconds 790 msec
+INFO  : Completed executing command(queryId=sav_20260423235154_d8df42dd-4c20-463c-96d8-aaed987ef99b); Time taken: 18.703 seconds
+INFO  : OK
++----------------+------------------+
+|     c.name     | highestpurchase  |
++----------------+------------------+
+| Alice Brown    | 100.00           |
+| Bob Johnson    | 400.00           |
+| Charlie Davis  | 150.00           |
+| Jane Smith     | 60.00            |
+| John Doe       | 1600.00          |
++----------------+------------------+
+5 rows selected (18.917 seconds)

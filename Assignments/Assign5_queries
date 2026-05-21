@@ -1,0 +1,538 @@
+1. Find max sal, min sal, avg sal, total sal per dept per job in emp.csv file.
+
+
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import max, min, avg, sum
+
+spark = SparkSession.builder.appName("EmpAnalysis").getOrCreate()
+
+# Load emp data
+emp = spark.read.csv("/home/sav/Desktop/BigData/data/emp.csv", header=False, inferSchema=True)
+
+# Rename columns
+emp = emp.toDF("empno","ename","job","mgr","hiredate","sal","comm","deptno")
+
+# Group by dept and job
+result1 = emp.groupBy("deptno", "job").agg(
+    max("sal").alias("max_sal"),
+    min("sal").alias("min_sal"),
+    avg("sal").alias("avg_sal"),
+    sum("sal").alias("total_sal")
+)
+
+result1.show()
+
+
++------+---------+-------+-------+-------+---------+
+|deptno|      job|max_sal|min_sal|avg_sal|total_sal|
++------+---------+-------+-------+-------+---------+
+|    20|  ANALYST| 3000.0| 3000.0| 3000.0|   6000.0|
+|    20|  MANAGER| 2975.0| 2975.0| 2975.0|   2975.0|
+|    30|  MANAGER| 2850.0| 2850.0| 2850.0|   2850.0|
+|    30| SALESMAN| 1600.0| 1250.0| 1400.0|   5600.0|
+|    30|    CLERK|  950.0|  950.0|  950.0|    950.0|
+|    20|    CLERK| 1100.0|  800.0|  950.0|   1900.0|
+|    10|PRESIDENT| 5000.0| 5000.0| 5000.0|   5000.0|
+|    10|    CLERK| 1300.0| 1300.0| 1300.0|   1300.0|
+|    10|  MANAGER| 2450.0| 2450.0| 2450.0|   2450.0|
++------+---------+-------+-------+-------+---------+
+
+
+----------------------------------------------------------------------------------------------------
+
+
+2. Find deptwise total sal from emp.csv and dept.csv. Print dname and total sal. Hint: use join()
+
+
+from pyspark.sql.functions import sum
+
+# Load dept data
+dept = spark.read.csv("/home/sav/Desktop/BigData/data/dept.csv", header=False, inferSchema=True)
+dept = dept.toDF("deptno","dname","loc")
+
+# Join emp and dept
+joined = emp.join(dept, on="deptno", how="inner")
+
+# Group by department name
+result2 = joined.groupBy("dname").agg(
+    sum("sal").alias("total_sal")
+)
+
+result2.show()
+
++----------+---------+
+|     dname|total_sal|
++----------+---------+
+|     SALES|   9400.0|
+|  RESEARCH|  10875.0|
+|ACCOUNTING|   8750.0|
++----------+---------+
+
+-------------------------------------------------------------------------------------------------
+
+
+3. Count number of movie ratings per year. Hint: convert time column to TIMESTAMP using from_unixtime().
+
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import from_unixtime, year, count
+
+spark = SparkSession.builder.appName("MovieRatings").getOrCreate()
+
+# Load data
+ratings = spark.read.csv("/home/sav/Desktop/BigData/data/movies/ratings.csv", header=True, inferSchema=True)
+
+# Convert UNIX timestamp → proper timestamp
+ratings = ratings.withColumn(
+    "rating_time",
+    from_unixtime("timestamp").cast("timestamp")
+)
+
+# Extract year and count
+result3 = ratings.withColumn("year", year("rating_time")) \
+    .groupBy("year") \
+    .agg(count("*").alias("num_ratings")) \
+    .orderBy("year")
+
+result3.show()
+
++----+-----------+
+|year|num_ratings|
++----+-----------+
+|1995|          3|
+|1996|       6239|
+|1997|       3294|
+|1998|       1825|
+|1999|       5901|
+|2000|      13869|
+|2001|       4658|
+|2002|       3937|
+|2003|       4463|
+|2004|       4658|
+|2005|       7161|
+|2006|       7493|
+|2007|       1548|
+|2008|       3676|
+|2009|       3432|
+|2010|       2520|
+|2011|       4449|
+|2012|       3850|
+|2013|       1969|
+|2014|       2224|
++----+-----------+
+only showing top 20 rows
+
+------------------------------------------------------------------------------------------------
+
+
+4. Load Fire Service Calls with pre-defined schema. Repeat all 10 Hive assignments on that dataset. Do the assignments using Dataframe syntax. Use Linux command below to create sample dataset.
+
+from pyspark.sql.types import *
+
+fire_schema = StructType([
+    StructField("CallNumber", IntegerType(), True),
+    StructField("UnitID", StringType(), True),
+    StructField("IncidentNumber", IntegerType(), True),
+    StructField("CallType", StringType(), True),
+    StructField("CallDate", StringType(), True),
+    StructField("WatchDate", StringType(), True),
+    StructField("ReceivedDtTm", StringType(), True),
+    StructField("EntryDtTm", StringType(), True),
+    StructField("DispatchDtTm", StringType(), True),
+    StructField("ResponseDtTm", StringType(), True),
+    StructField("OnSceneDtTm", StringType(), True),
+    StructField("TransportDtTm", StringType(), True),
+    StructField("HospitalDtTm", StringType(), True),
+    StructField("CallFinalDisposition", StringType(), True),
+    StructField("AvailableDtTm", StringType(), True),
+    StructField("Address", StringType(), True),
+    StructField("City", StringType(), True),
+    StructField("Zipcode", IntegerType(), True),
+    StructField("Battalion", StringType(), True),
+    StructField("StationArea", StringType(), True),
+    StructField("Box", StringType(), True),
+    StructField("OriginalPriority", StringType(), True),
+    StructField("Priority", StringType(), True),
+    StructField("FinalPriority", StringType(), True),
+    StructField("ALSUnit", BooleanType(), True),
+    StructField("CallTypeGroup", StringType(), True),
+    StructField("NumAlarms", IntegerType(), True),
+    StructField("UnitType", StringType(), True),
+    StructField("UnitSequence", IntegerType(), True),
+    StructField("FirePreventionDistrict", StringType(), True),
+    StructField("SupervisorDistrict", StringType(), True),
+    StructField("Neighborhood", StringType(), True),
+    StructField("RowID", StringType(), True)
+])
+
+from pyspark.sql.functions import *
+
+fire_df = spark.read.csv(
+    "/home/sav/Downloads/Fire_Department_Calls_for_Service.csv",
+    header=True,
+    schema=fire_schema
+)
+
+# Convert timestamps
+fire_df = fire_df \
+    .withColumn("IncidentDate", to_date("CallDate", "MM/dd/yyyy")) \
+    .withColumn("ReceivedDtTm", to_timestamp("ReceivedDtTm", "MM/dd/yyyy hh:mm:ss a")) \
+    .withColumn("DispatchDtTm", to_timestamp("DispatchDtTm", "MM/dd/yyyy hh:mm:ss a")) \
+    .withColumn("ResponseDtTm", to_timestamp("ResponseDtTm", "MM/dd/yyyy hh:mm:ss a"))
+
+
+1.
+fire_df.select("CallType").distinct().count()
+ Header: Call Type
+ Schema: CallType
+Expected: CallType but found: Call Type
+CSV file: file:///home/sav/Downloads/Fire_Department_Calls_for_Service.csv
+34
+
+
+2. 
+fire_df.select("CallType").distinct().show(truncate=False)
+
++--------------------------------------------+                                  
+|CallType                                    |
++--------------------------------------------+
+|Elevator / Escalator Rescue                 |
+|Marine Fire                                 |
+|Aircraft Emergency                          |
+|Confined Space / Structure Collapse         |
+|Structure Fire / Smoke in Building          |
+|Administrative                              |
+|Alarms                                      |
+|Odor (Strange / Unknown)                    |
+|Citizen Assist / Service Call               |
+|HazMat                                      |
+|Watercraft in Distress                      |
+|Explosion                                   |
+|Oil Spill                                   |
+|Vehicle Fire                                |
+|Suspicious Package                          |
+|Extrication / Entrapped (Machinery, Vehicle)|
+|Other                                       |
+|Outside Fire                                |
+|Traffic Collision                           |
+|Assist Police                               |
++--------------------------------------------+
+only showing top 20 rows
+
+
+3.
+fire_df = fire_df.withColumn(
+    "delay",
+    (unix_timestamp("ResponseDtTm") - unix_timestamp("DispatchDtTm")) / 60
+)
+
+fire_df.filter(col("delay") > 5).show()
+
++----------+------+--------------+----------------+----------+----------+-------------------+--------------------+-------------------+-------------------+--------------------+-------------+------------+--------------------+--------------------+--------------------+-------------+-------+---------+-----------+----+----------------+--------+-------------+-------+--------------------+---------+--------+------------+----------------------+------------------+---------------+-------------+------------+------------------+
+|CallNumber|UnitID|IncidentNumber|        CallType|  CallDate| WatchDate|       ReceivedDtTm|           EntryDtTm|       DispatchDtTm|       ResponseDtTm|         OnSceneDtTm|TransportDtTm|HospitalDtTm|CallFinalDisposition|       AvailableDtTm|             Address|         City|Zipcode|Battalion|StationArea| Box|OriginalPriority|Priority|FinalPriority|ALSUnit|       CallTypeGroup|NumAlarms|UnitType|UnitSequence|FirePreventionDistrict|SupervisorDistrict|   Neighborhood|        RowID|IncidentDate|             delay|
++----------+------+--------------+----------------+----------+----------+-------------------+--------------------+-------------------+-------------------+--------------------+-------------+------------+--------------------+--------------------+--------------------+-------------+-------+---------+-----------+----+----------------+--------+-------------+-------+--------------------+---------+--------+------------+----------------------+------------------+---------------+-------------+------------+------------------+
+|  81510202|   M43|       8046485|Medical Incident|05/30/2008|05/30/2008|2008-05-30 13:32:15|05/30/2008 01:33:...|2008-05-30 13:35:04|2008-05-30 13:45:48|                NULL|         NULL|        NULL|               Other|05/30/2008 01:48:...|1200 Block of NOE ST|           SF|  94114|      B06|         11|0554|               2|       2|            2|   true|                NULL|        1|   MEDIC|           4|                     6|                 8|     Noe Valley|081510202-M43|  2008-05-30|10.733333333333333|
+|  90910081|   M17|       9026701|Medical Incident|04/01/2009|04/01/2009|2009-04-01 08:27:57|04/01/2009 08:29:...|2009-04-01 08:31:18|2009-04-01 08:40:04|                NULL|         NULL|        NULL|               Other|                NULL|100 Block of ALBI...|           SF|  94110|      B02|         07|5247|               2|       2|            2|   true|                NULL|        1|   MEDIC|           3|                     2|                 8|        Mission|090910081-M17|  2009-04-01| 8.766666666666667|
+| 100430310|    81|      10013319|Medical Incident|02/12/2010|02/12/2010|2010-02-12 18:29:47|02/12/2010 06:33:...|2010-02-12 18:34:38|2010-02-12 18:52:02|                NULL|         NULL|        NULL|               Other|                NULL|     CAPP ST/22ND ST|           SF|  94110|      B06|         07|5472|               3|       3|            3|   true|                NULL|        1|   MEDIC|           2|                     6|                 9|        Mission| 100430310-81|  2010-02-12|              17.4|
+| 102750212|   E36|      10087385|          HazMat|10/02/2010|10/02/2010|2010-10-02 14:10:01|10/02/2010 02:11:...|2010-10-02 14:11:12|2010-10-02 14:17:40|                NULL|         NULL|        NULL|               Other|10/02/2010 02:47:...|100 Block of EDDY ST|           SF|  94102|      B03|         01|1453|               3|       3|            3|   true|                NULL|        1|  ENGINE|           7|                     3|                 6|     Tenderloin|102750212-E36|  2010-10-02| 6.466666666666667|
+| 101280087|    96|      10039672|Medical Incident|05/08/2010|05/07/2010|2010-05-08 07:38:54|05/08/2010 07:40:...|2010-05-08 07:41:51|2010-05-08 07:48:38|                NULL|         NULL|        NULL|               Other|05/08/2010 07:49:...|  16TH ST/MISSION ST|           SF|  94103|      B02|         07|5236|               2|       2|            2|   true|                NULL|        1|   MEDIC|           3|                     2|                 9|        Mission| 101280087-96|  2010-05-08| 6.783333333333333|
+| 102680359|    83|      10085055|Medical Incident|09/25/2010|09/25/2010|2010-09-25 18:31:50|09/25/2010 06:32:...|2010-09-25 18:50:30|2010-09-25 19:02:49|                NULL|         NULL|        NULL|               Other|                NULL|1700 Block of NOR...|           SF|  94123|      B04|         16|3455|               2|       2|            2|   true|                NULL|        1|   MEDIC|           3|                     4|                 2|         Marina| 102680359-83|  2010-09-25|12.316666666666666|
+| 111270149|   B06|      11042014|           Other|05/07/2011|05/07/2011|2011-05-07 12:20:39|05/07/2011 12:23:...|2011-05-07 12:23:53|2011-05-07 12:29:14|05/07/2011 12:32:...|         NULL|        NULL|               Other|                NULL|2400 Block of MIS...|           SF|  94110|      B06|         07|5446|               3|       3|            3|  false|                NULL|        1|   CHIEF|           2|                     6|                 9|        Mission|111270149-B06|  2011-05-07|              5.35|
+| 112080254|   B04|      11068744|          Alarms|07/27/2011|07/27/2011|2011-07-27 16:51:16|07/27/2011 04:51:...|2011-07-27 16:52:00|2011-07-27 16:57:50|                NULL|         NULL|        NULL|                Fire|07/27/2011 05:02:...|1100 Block of BUS...|           SF|  94109|      B01|         41|1542|               3|       3|            3|  false|                NULL|        1|   CHIEF|           3|                     4|                 3|       Nob Hill|112080254-B04|  2011-07-27| 5.833333333333333|
+| 112920043|   E05|      11096788|Medical Incident|10/19/2011|10/18/2011|2011-10-19 03:44:56|10/19/2011 03:47:...|2011-10-19 03:48:47|2011-10-19 03:57:51|                NULL|         NULL|        NULL|               Other|                NULL|600 Block of EDDY ST|           SF|  94109|      B02|         03|1643|               1|       1|            2|   true|                NULL|        1|  ENGINE|           2|                     2|                 6|     Tenderloin|112920043-E05|  2011-10-19| 9.066666666666666|
+| 123360189|   E09|      12111727|  Structure Fire|12/01/2012|12/01/2012|2012-12-01 12:50:12|12/01/2012 12:50:...|2012-12-01 12:51:07|2012-12-01 14:11:42|                NULL|         NULL|        NULL|               Other|                NULL|   GREAT HY/SLOAT BL|           SF|  94132|      B08|         19|8713|               3|       3|            3|   true|                Fire|        2|  ENGINE|          39|                     8|                 7|      Lakeshore|123360189-E09|  2012-12-01| 80.58333333333333|
+| 142462773|   T03|      14085762|          Alarms|09/03/2014|09/03/2014|2014-09-03 17:01:15|09/03/2014 05:02:...|2014-09-03 17:03:13|2014-09-03 17:09:48|09/03/2014 05:09:...|         NULL|        NULL|                Fire|09/03/2014 05:09:...|1600 Block of CLA...|San Francisco|  94109|      B04|         41|1634|               3|       3|            3|  false|               Alarm|        1|   TRUCK|           2|                     4|                 3|       Nob Hill|142462773-T03|  2014-09-03| 6.583333333333333|
+| 141671321|   B10|      14057577|          Alarms|06/16/2014|06/16/2014|2014-06-16 11:59:35|06/16/2014 12:01:...|2014-06-16 12:01:22|2014-06-16 12:06:43|                NULL|         NULL|        NULL|                Fire|06/16/2014 12:07:...|300 Block of CLIP...|San Francisco|  94114|      B06|         11|5546|               3|       3|            3|  false|               Alarm|        1|   CHIEF|           3|                     6|                 8|     Noe Valley|141671321-B10|  2014-06-16|              5.35|
+| 143231705|   B04|      14114366|          Alarms|11/19/2014|11/19/2014|2014-11-19 13:34:27|11/19/2014 01:36:...|2014-11-19 13:36:49|2014-11-19 13:42:25|11/19/2014 01:42:...|         NULL|        NULL|                Fire|11/19/2014 01:42:...|2400 Block of VAL...|San Francisco|  94123|      B04|         16|3654|               3|       3|            3|  false|               Alarm|        1|   CHIEF|           3|                     4|                 2|Pacific Heights|143231705-B04|  2014-11-19|               5.6|
+| 143281114|   B04|      14116224|          Alarms|11/24/2014|11/24/2014|2014-11-24 09:51:13|11/24/2014 09:52:...|2014-11-24 09:54:03|2014-11-24 10:00:24|11/24/2014 10:00:...|         NULL|        NULL|                Fire|11/24/2014 10:00:...| 0 Block of MILEY ST|San Francisco|  94123|      B04|         16|4313|               3|       3|            3|  false|               Alarm|        1|   CHIEF|           2|                     4|                 2|         Marina|143281114-B04|  2014-11-24|              6.35|
+| 151810715|   B01|      15069017|          Alarms|06/30/2015|06/30/2015|2015-06-30 08:30:45|06/30/2015 08:31:...|2015-06-30 08:32:08|2015-06-30 08:37:19|                NULL|         NULL|        NULL|                Fire|06/30/2015 08:42:...|500 Block of MONT...|San Francisco|  94111|      B01|         13|1233|               3|       3|            3|  false|               Alarm|        1|   CHIEF|           3|                     1|                 3|      Chinatown|151810715-B01|  2015-06-30| 5.183333333333334|
+| 232150263|   B02|      23102587|    Outside Fire|08/03/2023|08/02/2023|2023-08-03 03:55:39|08/03/2023 03:57:...|2023-08-03 03:58:10|2023-08-03 04:03:24|                NULL|         NULL|        NULL|                Fire|08/03/2023 04:03:...|     CAPP ST/16TH ST|San Francisco|  94110|      B02|         07|5236|               3|       3|            3|  false|                Fire|        1|   CHIEF|           2|                     2|                 9|        Mission|232150263-B02|  2023-08-03| 5.233333333333333|
+| 210370391|   T01|      21016633|          Alarms|02/06/2021|02/05/2021|2021-02-06 05:28:44|02/06/2021 05:28:...|2021-02-06 05:28:58|2021-02-06 05:34:10|02/06/2021 05:34:...|         NULL|        NULL|                Fire|02/06/2021 05:40:...| 100 Block of 6TH ST|San Francisco|  94103|      B03|         01|2251|               3|       3|            3|  false|               Alarm|        1|   TRUCK|           2|                     3|                 6|South of Market|210370391-T01|  2021-02-06|               5.2|
+| 233371239|   E13|      23162885|Medical Incident|12/03/2023|12/03/2023|2023-12-03 11:53:09|12/03/2023 11:54:...|2023-12-03 11:56:56|2023-12-03 12:02:14|12/03/2023 12:02:...|         NULL|        NULL|    Code 2 Transport|12/03/2023 12:21:...|1100 Block of GRA...|San Francisco|  94133|      B01|         02|1311|               3|       3|            3|   true|Potentially Life-...|        1|  ENGINE|           2|                     1|                 3|      Chinatown|233371239-E13|  2023-12-03|               5.3|
+| 210510309|   B02|      21022709|  Structure Fire|02/20/2021|02/19/2021|2021-02-20 03:21:13|02/20/2021 03:22:...|2021-02-20 03:23:22|2021-02-20 03:28:37|02/20/2021 03:28:...|         NULL|        NULL|                Fire|02/20/2021 05:14:...|  0 Block of CAPP ST|San Francisco|  94103|      B02|         07|5225|               3|       3|            3|  false|                Fire|        1|   CHIEF|           6|                     2|                 9|        Mission|210510309-B02|  2021-02-20|              5.25|
+| 233350971|   T03|      23161777|          Alarms|12/01/2023|12/01/2023|2023-12-01 09:44:39|12/01/2023 09:45:...|2023-12-01 09:46:21|2023-12-01 09:52:57|12/01/2023 09:52:...|         NULL|        NULL|                Fire|12/01/2023 10:04:...|200 Block of ELLI...|San Francisco|  94102|      B03|         03|1366|               3|       3|            3|  false|               Alarm|        1|   TRUCK|           3|                     3|                 6|     Tenderloin|233350971-T03|  2023-12-01|               6.6|
++----------+------+--------------+----------------+----------+----------+-------------------+--------------------+-------------------+-------------------+--------------------+-------------+------------+--------------------+--------------------+--------------------+-------------+-------+---------+-----------+----+----------------+--------+-------------+-------+--------------------+---------+--------+------------+----------------------+------------------+---------------+-------------+------------+------------------+
+only showing top 20 rows
+
+
+4.
+fire_df.groupBy("CallType") \
+    .count() \
+    .orderBy(col("count").desc()) \
+    .show()
+    
++--------------------+-------+                                                  
+|            CallType|  count|
++--------------------+-------+
+|    Medical Incident|4247943|
+|              Alarms| 720968|
+|      Structure Fire| 714873|
+|   Traffic Collision| 259541|
+|               Other| 110855|
+|Citizen Assist / ...|  96222|
+|        Outside Fire|  85967|
+|        Water Rescue|  34061|
+|Gas Leak (Natural...|  30484|
+|        Vehicle Fire|  28378|
+|   Electrical Hazard|  21907|
+|Structure Fire / ...|  18894|
+|Elevator / Escala...|  17952|
+|Smoke Investigati...|  14613|
+|Odor (Strange / U...|  13673|
+|          Fuel Spill|   7038|
+|              HazMat|   4399|
+|Industrial Accidents|   3333|
+|           Explosion|   3067|
+|Train / Rail Inci...|   1715|
++--------------------+-------+
+only showing top 20 rows
+
+    
+5.
+fire_df.groupBy("Zipcode") \
+    .count() \
+    .orderBy(col("count").desc()) \
+    .show()
+  
++-------+------+                                                                
+|Zipcode| count|
++-------+------+
+|  94102|823362|
+|  94103|798508|
+|  94109|557148|
+|  94110|534649|
+|  94124|336232|
+|  94112|297713|
+|  94115|283076|
+|  94107|251806|
+|  94122|226061|
+|  94133|221236|
+|  94117|212142|
+|  94114|190632|
+|  94118|186841|
+|  94134|174350|
+|  94121|169000|
+|  94132|154624|
+|  94105|152694|
+|  94108|145738|
+|  94123|137087|
+|  94116|136206|
++-------+------+
+only showing top 20 rows
+  
+    
+6.
+fire_df.filter(col("Zipcode").isin(94102, 94103)) \
+    .select("Neighborhood") \
+    .distinct() \
+    .show(truncate=False)
+    
++------------------------------+                                                
+|Neighborhood                  |
++------------------------------+
+|Western Addition              |
+|Mission Bay                   |
+|Hayes Valley                  |
+|Financial District/South Beach|
+|Nob Hill                      |
+|Mission                       |
+|Tenderloin                    |
+|Potrero Hill                  |
+|Castro/Upper Market           |
+|South of Market               |
++------------------------------+
+
+    
+7.
+fire_df.select(
+sum("delay").alias("total_delay"),
+avg("delay").alias("avg_delay"),
+min("delay").alias("min_delay"),
+max("delay").alias("max_delay")
+).show()
+
++-----------------+------------------+------------------+------------------+    
+|      total_delay|         avg_delay|         min_delay|         max_delay|
++-----------------+------------------+------------------+------------------+
+|8190386.983333819|1.3644784537264276|-717.3666666666667|1878.8666666666666|
++-----------------+------------------+------------------+------------------+
+
+
+
+8.
+fire_df.select(year("IncidentDate").alias("year")) \
+    .distinct() \
+    .count()
+    
+26/04/30 00:01:40 WARN CSVHeaderChecker: CSV header does not conform to the schema.
+ Header: Call Date
+ Schema: CallDate
+Expected: CallDate but found: Call Date
+CSV file: file:///home/sav/Downloads/Fire_Department_Calls_for_Service.csv
+24 
+    
+    
+9.
+fire_df.filter(year("IncidentDate") == 2018) \
+    .groupBy(weekofyear("IncidentDate").alias("week")) \
+    .count() \
+    .orderBy(col("count").desc()) \
+    .show(1)
+    
++----+-----+                                                                    
+|week|count|
++----+-----+
+|   1| 7545|
++----+-----+
+only showing top 1 row
+
+    
+    
+10.
+fire_df.filter(year("IncidentDate") == 2018) \
+    .groupBy("Neighborhood") \
+    .agg(avg("delay").alias("avg_delay")) \
+    .orderBy(col("avg_delay").desc()) \
+    .show()
+
++--------------------+------------------+                                       
+|        Neighborhood|         avg_delay|
++--------------------+------------------+
+|     Treasure Island|1.5846910755148766|
+|            Presidio| 1.460078791858172|
+|        McLaren Park|1.1731662024141123|
+|          Twin Peaks| 1.143230240549827|
+|        Lincoln Park| 1.122089947089947|
+|           Glen Park|1.1175888888888887|
+|            Seacliff|1.0988571428571436|
+|Bayview Hunters P...| 1.063984260894224|
+|           Lakeshore|1.0633504732096284|
+|      Bernal Heights|1.0580771857923543|
+|              Marina|1.0574475230898377|
+|             Portola|1.0505202852800166|
+|           Chinatown|1.0435928075566197|
+|   Visitacion Valley|1.0400614566134643|
+|         Mission Bay|1.0329966680549765|
+|        Russian Hill|1.0309119069205224|
+|          Noe Valley|1.0301542036332907|
+|  West of Twin Peaks|1.0268886077283983|
+|        Inner Sunset|1.0140977024314082|
+|        Potrero Hill|1.0129899698480098|
++--------------------+------------------+
+only showing top 20 rows
+
+
+-------------------------------------------------------------------------------------------------
+
+
+5. For each department, rank employees by their salary in descending order. Include employee name, department name, salary, and their rank within the department. Handle ties so employees with the same salary get the same rank, with the next rank(s) skipped.
+
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import *
+from pyspark.sql.window import Window
+emp = emp.withColumn("hiredate", to_date("hiredate"))
+
+window_spec = Window.partitionBy("deptno").orderBy(col("sal").desc())
+
+result5 = emp.join(dept, "deptno") \
+    .withColumn("rank", rank().over(window_spec)) \
+    .select("ename", "dname", "sal", "rank")
+
+result5.show()
+
++------+----------+------+----+
+| ename|     dname|   sal|rank|
++------+----------+------+----+
+|  KING|ACCOUNTING|5000.0|   1|
+| CLARK|ACCOUNTING|2450.0|   2|
+|MILLER|ACCOUNTING|1300.0|   3|
+| SCOTT|  RESEARCH|3000.0|   1|
+|  FORD|  RESEARCH|3000.0|   1|
+| JONES|  RESEARCH|2975.0|   3|
+| ADAMS|  RESEARCH|1100.0|   4|
+| SMITH|  RESEARCH| 800.0|   5|
+| BLAKE|     SALES|2850.0|   1|
+| ALLEN|     SALES|1600.0|   2|
+|TURNER|     SALES|1500.0|   3|
+|  WARD|     SALES|1250.0|   4|
+|MARTIN|     SALES|1250.0|   4|
+| JAMES|     SALES| 950.0|   6|
++------+----------+------+----+
+
+
+-----------------------------------------------------------------------------------------
+
+
+6. Salary Difference from Department Average
+   For each employee, show how much their salary differs from their department's average salary. Also show the department's maximum salary. - Output: ename, dname, sal, dept_avg_sal, sal_diff_from_avg, dept_max_sal
+   
+window_spec = Window.partitionBy("deptno")
+
+result6 = emp.join(dept, "deptno") \
+    .withColumn("dept_avg_sal", avg("sal").over(window_spec)) \
+    .withColumn("dept_max_sal", max("sal").over(window_spec)) \
+    .withColumn("sal_diff_from_avg", col("sal") - col("dept_avg_sal")) \
+    .select("ename", "dname", "sal", "dept_avg_sal", "sal_diff_from_avg", "dept_max_sal")
+
+result6.show()
+
++------+----------+------+------------------+-------------------+------------+
+| ename|     dname|   sal|      dept_avg_sal|  sal_diff_from_avg|dept_max_sal|
++------+----------+------+------------------+-------------------+------------+
+| CLARK|ACCOUNTING|2450.0|2916.6666666666665| -466.6666666666665|      5000.0|
+|  KING|ACCOUNTING|5000.0|2916.6666666666665| 2083.3333333333335|      5000.0|
+|MILLER|ACCOUNTING|1300.0|2916.6666666666665|-1616.6666666666665|      5000.0|
+| SMITH|  RESEARCH| 800.0|            2175.0|            -1375.0|      3000.0|
+| JONES|  RESEARCH|2975.0|            2175.0|              800.0|      3000.0|
+| SCOTT|  RESEARCH|3000.0|            2175.0|              825.0|      3000.0|
+| ADAMS|  RESEARCH|1100.0|            2175.0|            -1075.0|      3000.0|
+|  FORD|  RESEARCH|3000.0|            2175.0|              825.0|      3000.0|
+| ALLEN|     SALES|1600.0|1566.6666666666667|  33.33333333333326|      2850.0|
+|  WARD|     SALES|1250.0|1566.6666666666667|-316.66666666666674|      2850.0|
+|MARTIN|     SALES|1250.0|1566.6666666666667|-316.66666666666674|      2850.0|
+| BLAKE|     SALES|2850.0|1566.6666666666667| 1283.3333333333333|      2850.0|
+|TURNER|     SALES|1500.0|1566.6666666666667| -66.66666666666674|      2850.0|
+| JAMES|     SALES| 950.0|1566.6666666666667| -616.6666666666667|      2850.0|
++------+----------+------+------------------+-------------------+------------+
+   
+-------------------------------------------------------------------------------------------
+
+
+7. For each department, identify:
+   - The first employee hired (earliest hire date)
+   - The last employee hired (most recent hire date)
+   - The employee hired immediately after each employee (by hire date)
+   - Output: deptno, dname, ename, hire, first_hire_flag, last_hire_flag, next_hire_employee
+   
+   
+window_spec = Window.partitionBy("deptno").orderBy("hiredate")
+
+result7 = emp.join(dept, "deptno") \
+    .withColumn("first_hire_date", min("hiredate").over(Window.partitionBy("deptno"))) \
+    .withColumn("last_hire_date", max("hiredate").over(Window.partitionBy("deptno"))) \
+    .withColumn("next_hire_employee", lead("ename").over(window_spec)) \
+    .withColumn("first_hire_flag", when(col("hiredate") == col("first_hire_date"), "Y").otherwise("N")) \
+    .withColumn("last_hire_flag", when(col("hiredate") == col("last_hire_date"), "Y").otherwise("N")) \
+    .select("deptno", "dname", "ename", col("hiredate").alias("hire"),
+            "first_hire_flag", "last_hire_flag", "next_hire_employee")
+
+result7.show()
+
++------+----------+------+----------+---------------+--------------+------------------+
+|deptno|     dname| ename|      hire|first_hire_flag|last_hire_flag|next_hire_employee|
++------+----------+------+----------+---------------+--------------+------------------+
+|    10|ACCOUNTING| CLARK|1981-06-09|              Y|             N|              KING|
+|    10|ACCOUNTING|  KING|1981-11-17|              N|             N|            MILLER|
+|    10|ACCOUNTING|MILLER|1982-01-23|              N|             Y|              NULL|
+|    20|  RESEARCH| SMITH|1980-12-17|              Y|             N|             JONES|
+|    20|  RESEARCH| JONES|1981-04-02|              N|             N|              FORD|
+|    20|  RESEARCH|  FORD|1981-12-03|              N|             N|             SCOTT|
+|    20|  RESEARCH| SCOTT|1982-12-09|              N|             N|             ADAMS|
+|    20|  RESEARCH| ADAMS|1983-01-12|              N|             Y|              NULL|
+|    30|     SALES| ALLEN|1981-02-20|              Y|             N|              WARD|
+|    30|     SALES|  WARD|1981-02-22|              N|             N|             BLAKE|
+|    30|     SALES| BLAKE|1981-05-01|              N|             N|            TURNER|
+|    30|     SALES|TURNER|1981-09-08|              N|             N|            MARTIN|
+|    30|     SALES|MARTIN|1981-09-28|              N|             N|             JAMES|
+|    30|     SALES| JAMES|1981-12-03|              N|             Y|              NULL|
++------+----------+------+----------+---------------+--------------+------------------+
+

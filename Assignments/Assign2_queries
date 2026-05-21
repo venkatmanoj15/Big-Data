@@ -1,0 +1,1083 @@
+1. 
+Create transactional emp and dept tables in orc format. Load data from staging table.
+
+CREATE TABLE emp_transc(
+empno INT,
+ename STRING,
+job STRING,
+mgr INT,
+hire DATE,
+sal DECIMAL(8,2),
+comm DECIMAL(8,2),
+deptno INT
+)
+STORED AS ORC
+TBLPROPERTIES('transactional'='true');
+
+INSERT INTO emp_transc
+SELECT * FROM emp_staging;
+
+
+
+CREATE TABLE dept_transc(
+deptno INT,
+dname STRING,
+loc STRING
+)
+STORED AS ORC
+TBLPROPERTIES('transactional'='true');
+
+INSERT INTO dept_transc
+SELECT * FROM dept_staging;
+
+-----------------------------------------------------------------------------
+
+
+2.
+Count number of employees per dept per job. Print all combinations of subtotals and grand totals.
+
+SELECT deptno, job, COUNT(*)
+FROM emp_transc
+GROUP BY deptno, job WITH CUBE;
+
+INFO  : Total MapReduce CPU Time Spent: 3 seconds 50 msec
+INFO  : Completed executing command(queryId=sav_20260424084754_7b585dc5-c9c5-4252-8a20-1e1d8f75f96f); Time taken: 12.943 seconds
+INFO  : OK
++---------+------------+------+
+| deptno  |    job     | _c2  |
++---------+------------+------+
+| NULL    | NULL       | 14   |
+| 10      | NULL       | 3    |
+| 20      | NULL       | 5    |
+| 30      | NULL       | 6    |
+| NULL    | ANALYST    | 2    |
+| 20      | ANALYST    | 2    |
+| NULL    | CLERK      | 4    |
+| 10      | CLERK      | 1    |
+| 20      | CLERK      | 2    |
+| 30      | CLERK      | 1    |
+| NULL    | MANAGER    | 3    |
+| 10      | MANAGER    | 1    |
+| 20      | MANAGER    | 1    |
+| 30      | MANAGER    | 1    |
+| NULL    | PRESIDENT  | 1    |
+| 10      | PRESIDENT  | 1    |
+| NULL    | SALESMAN   | 4    |
+| 30      | SALESMAN   | 4    |
++---------+------------+------+
+18 rows selected (13.431 seconds)
+
+
+
+3.
+Display only subtotals of deptwise employees and jobwise employees (count).
+
+SELECT deptno, job, count(*)
+FROM emp_transc 
+GROUP BY deptno, job WITH CUBE
+HAVING deptno IS NOT NULL OR job IS NOT NULL;
+
+INFO  : Total MapReduce CPU Time Spent: 3 seconds 410 msec
+INFO  : Completed executing command(queryId=sav_20260424084838_b8eea638-1c87-4365-beef-d52c1747e34d); Time taken: 12.907 seconds
+INFO  : OK
++---------+------------+------+
+| deptno  |    job     | _c2  |
++---------+------------+------+
+| 10      | NULL       | 3    |
+| 20      | NULL       | 5    |
+| 30      | NULL       | 6    |
+| NULL    | ANALYST    | 2    |
+| 20      | ANALYST    | 2    |
+| NULL    | CLERK      | 4    |
+| 10      | CLERK      | 1    |
+| 20      | CLERK      | 2    |
+| 30      | CLERK      | 1    |
+| NULL    | MANAGER    | 3    |
+| 10      | MANAGER    | 1    |
+| 20      | MANAGER    | 1    |
+| 30      | MANAGER    | 1    |
+| NULL    | PRESIDENT  | 1    |
+| 10      | PRESIDENT  | 1    |
+| NULL    | SALESMAN   | 4    |
+| 30      | SALESMAN   | 4    |
++---------+------------+------+
+17 rows selected (13.064 seconds)
+
+
+---------------------------------------------------------------------------
+
+
+4. 
+Find hottest and coolest month from ncdc data.
+
+CREATE TABLE ncdc_month(
+month INT,
+temp INT,
+quality INT
+)
+ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.RegexSerDe'
+WITH SERDEPROPERTIES ('input.regex'='^.{19}([0-9]{2}).{66}([-\+][0-9]{4})([0-9]).*$');
+
+LOAD DATA LOCAL
+INPATH '/home/sav/Desktop/BigData/data/ncdc/*'
+INTO TABLE ncdc_month;
+
+
+---hottest month
+
+select month, avg(temp) as avgtemp
+from ncdc_month
+where temp != 9999 AND quality IN (0, 1, 2, 4, 5, 9)
+group by month
+order by avgtemp desc
+limit 1;
+
+INFO  : Total MapReduce CPU Time Spent: 7 seconds 420 msec
+INFO  : Completed executing command(queryId=sav_20260424085924_39175d51-ec22-4d23-aebb-3714ad50336e); Time taken: 31.884 seconds
+INFO  : OK
++--------+--------------------+
+| month  |      avgtemp       |
++--------+--------------------+
+| 7      | 160.3485770685968  |
++--------+--------------------+
+1 row selected (32.066 seconds)
+
+
+---coldest month
+
+select month, avg(temp) as avgtemp
+from ncdc_month
+where temp != 9999 AND quality IN (0, 1, 2, 4, 5, 9)
+group by month
+order by avgtemp
+limit 1;
+
+INFO  : Total MapReduce CPU Time Spent: 7 seconds 540 msec
+INFO  : Completed executing command(queryId=sav_20260424090032_e4746115-ab35-4661-b20c-634e798dee36); Time taken: 32.718 seconds
+INFO  : OK
++--------+---------------------+
+| month  |       avgtemp       |
++--------+---------------------+
+| 2      | -75.16562866684718  |
++--------+---------------------+
+1 row selected (32.859 seconds)
+
+
+
+-----------------------------------------------------------------------------
+
+
+5.
+Create a table movie_staging and load data from movies_caret.csv.
+   - Hint: TBLPROPERTIES ('skip.header.line.count'='1')
+   - Treat `genres` as ARRAY.
+   
+CREATE TABLE movie_staging(
+movieId INT,
+title STRING,
+genres ARRAY<STRING>
+)
+ROW FORMAT DELIMITED
+FIELDS TERMINATED BY '^'
+COLLECTION ITEMS TERMINATED BY '|'
+STORED AS TEXTFILE
+TBLPROPERTIES('skip.header.line.count'='1');
+
+LOAD DATA LOCAL
+INPATH '/home/sav/Desktop/BigData/data/movies/movies_caret.csv'
+INTO TABLE movie_staging;
+
+
+- A. count number of movies for given genre = 'Action'
+
+select count(movieId) 
+from movie_staging 
+where ARRAY_CONTAINS(genres,'Action');
+
+INFO  : Total MapReduce CPU Time Spent: 3 seconds 910 msec
+INFO  : Completed executing command(queryId=sav_20260424090718_07804084-e473-46d2-a7dc-173d5cc435f2); Time taken: 14.181 seconds
+INFO  : OK
++-------+
+|  _c0  |
++-------+
+| 1545  |
++-------+
+1 row selected (14.331 seconds)
+
+
+- B. count number of genres for movie "Toy Story (1995)"
+   
+select title,SIZE(genres) 
+from movie_staging
+where title = "Toy Story (1995)"; 
+
+INFO  : Completed executing command(queryId=sav_20260424090811_1ae332ac-9555-43fc-8a5b-134ea50c4e3a); Time taken: 0.001 seconds
+INFO  : OK
++-------------------+------+
+|       title       | _c1  |
++-------------------+------+
+| Toy Story (1995)  | 5    |
++-------------------+------+
+1 row selected (0.163 seconds)
+
+
+------------------------------------------------------------------------------
+
+
+6. 
+Execute following queries on "emp" and "dept" dataset.
+   1. Create table "emp_staging" and load data from emp.csv in it.
+
+	CREATE TABLE emp_staging(
+	empno INT,
+	ename STRING,
+	job STRING,
+	mgr INT,
+	hire DATE,
+	sal DECIMAL(8,2),
+	comm DECIMAL(8,2),
+	deptno INT
+	)
+	ROW FORMAT DELIMITED
+	FIELDS TERMINATED BY ','
+	STORED AS TEXTFILE;
+
+	LOAD DATA LOCAL
+	INPATH '/home/sav/Desktop/BigData/data/emp.csv'
+	INTO TABLE emp_staging;
+
+
+   2. Create table "dept_staging" and load data from dept.csv in it.
+   
+	CREATE TABLE dept_staging(
+	deptno INT,
+	dname STRING,
+	loc STRING
+	)
+	ROW FORMAT DELIMITED
+	FIELDS TERMINATED BY ','
+	STORED AS TEXTFILE;
+
+	LOAD DATA LOCAL
+	INPATH '/home/sav/Desktop/BigData/data/dept.csv'
+	INTO TABLE dept_staging;
+
+
+
+   3. Display dept name and number of emps in each dept.
+   
+   	SELECT d.dname, COUNT(e.empno) AS emp_count
+	FROM dept_staging d
+	LEFT JOIN emp_staging e
+	ON d.deptno = e.deptno
+	GROUP BY d.dname;
+	
+	INFO  : Total MapReduce CPU Time Spent: 3 seconds 390 msec
+	INFO  : Completed executing command(queryId=sav_20260424145710_bb2090f6-46f2-4cc8-8c07-c29596d65a4f); Time taken: 20.226 seconds
+	INFO  : OK
+	+-------------+------------+
+	|   d.dname   | emp_count  |
+	+-------------+------------+
+	| ACCOUNTING  | 12         |
+	| OPERATIONS  | 0          |
+	| RESEARCH    | 20         |
+	| SALES       | 24         |
+	+-------------+------------+
+	4 rows selected (22.306 seconds)
+   
+   
+   4. Display emp name and his dept name.
+   
+   	SELECT DISTINCT e.ename, d.dname
+	FROM emp_staging e
+	JOIN dept_staging d
+	ON e.deptno = d.deptno;
+	
+	INFO  : Total MapReduce CPU Time Spent: 3 seconds 580 msec
+	INFO  : Completed executing command(queryId=sav_20260424150352_626d0a65-a96c-4bf7-8524-05d1c66bbfb0); Time taken: 18.158 seconds
+	INFO  : OK
+	+----------+-------------+
+	| e.ename  |   d.dname   |
+	+----------+-------------+
+	| ADAMS    | RESEARCH    |
+	| ALLEN    | SALES       |
+	| BLAKE    | SALES       |
+	| CLARK    | ACCOUNTING  |
+	| FORD     | RESEARCH    |
+	| JAMES    | SALES       |
+	| JONES    | RESEARCH    |
+	| KING     | ACCOUNTING  |
+	| MARTIN   | SALES       |
+	| MILLER   | ACCOUNTING  |
+	| SCOTT    | RESEARCH    |
+	| SMITH    | RESEARCH    |
+	| TURNER   | SALES       |
+	| WARD     | SALES       |
+	+----------+-------------+
+	14 rows selected (18.442 seconds)
+	
+	
+   5. Display all emps (name, job, deptno) with their manager (name, job, deptno), who are not in their department.
+   
+   	SELECT e.ename, e.job, e.deptno, m.ename AS mgr_name, m.job AS mgr_job, m.deptno AS mgr_dept
+	FROM emp_staging e
+	JOIN emp_staging m
+	ON e.mgr = m.empno
+	WHERE e.deptno != m.deptno;
+	
+	INFO  : Total MapReduce CPU Time Spent: 1 seconds 740 msec
+	INFO  : Completed executing command(queryId=sav_20260424150734_1e328649-935e-40e3-8838-86daabc50832); Time taken: 13.552 seconds
+	INFO  : OK
+	+----------+----------+-----------+-----------+------------+-----------+
+	| e.ename  |  e.job   | e.deptno  | mgr_name  |  mgr_job   | mgr_dept  |
+	+----------+----------+-----------+-----------+------------+-----------+
+	| JONES    | MANAGER  | 20        | KING      | PRESIDENT  | 10        |
+	| BLAKE    | MANAGER  | 30        | KING      | PRESIDENT  | 10        |
+	| JONES    | MANAGER  | 20        | KING      | PRESIDENT  | 10        |
+	| BLAKE    | MANAGER  | 30        | KING      | PRESIDENT  | 10        |
+	| JONES    | MANAGER  | 20        | KING      | PRESIDENT  | 10        |
+	| BLAKE    | MANAGER  | 30        | KING      | PRESIDENT  | 10        |
+	| JONES    | MANAGER  | 20        | KING      | PRESIDENT  | 10        |
+	| BLAKE    | MANAGER  | 30        | KING      | PRESIDENT  | 10        |
+	+----------+----------+-----------+-----------+------------+-----------+
+	8 rows selected (13.763 seconds)
+   
+   
+   6. Display all manager names with list of all dept names (where they can work).
+   
+   	SELECT DISTINCT m.ename, d.dname
+	FROM emp_staging m
+	JOIN dept_staging d
+	WHERE m.empno IN (
+	    SELECT DISTINCT mgr FROM emp_staging WHERE mgr IS NOT NULL
+	);
+	
+	INFO  : Total MapReduce CPU Time Spent: 3 seconds 630 msec
+	INFO  : Completed executing command(queryId=sav_20260424151912_a973fb61-ce90-4593-bd09-dbdbd719041c); Time taken: 17.012 seconds
+	INFO  : OK
+	+----------+-------------+
+	| m.ename  |   d.dname   |
+	+----------+-------------+
+	| BLAKE    | ACCOUNTING  |
+	| BLAKE    | OPERATIONS  |
+	| BLAKE    | RESEARCH    |
+	| BLAKE    | SALES       |
+	| CLARK    | ACCOUNTING  |
+	| CLARK    | OPERATIONS  |
+	| CLARK    | RESEARCH    |
+	| CLARK    | SALES       |
+	| FORD     | ACCOUNTING  |
+	| FORD     | OPERATIONS  |
+	| FORD     | RESEARCH    |
+	| FORD     | SALES       |
+	| JONES    | ACCOUNTING  |
+	| JONES    | OPERATIONS  |
+	| JONES    | RESEARCH    |
+	| JONES    | SALES       |
+	| KING     | ACCOUNTING  |
+	| KING     | OPERATIONS  |
+	| KING     | RESEARCH    |
+	| KING     | SALES       |
+	| SCOTT    | ACCOUNTING  |
+	| SCOTT    | OPERATIONS  |
+	| SCOTT    | RESEARCH    |
+	| SCOTT    | SALES       |
+	+----------+-------------+
+	24 rows selected (17.36 seconds)
+
+   
+   
+   7. Display job-wise total salary along with total salary of all employees.
+   
+   	SELECT job, SUM(sal) AS job_total
+	FROM emp_staging
+	GROUP BY job
+
+	UNION ALL
+
+	SELECT 'ALL', SUM(sal)
+	FROM emp_staging;
+	
+	INFO  : Total MapReduce CPU Time Spent: 9 seconds 290 msec
+	INFO  : Completed executing command(queryId=sav_20260424153101_a71f1e68-e7ac-4f28-977b-b5b36b4f684c); Time taken: 46.953 seconds
+	INFO  : OK
+	+------------+----------------+
+	|  _u1.job   | _u1.job_total  |
+	+------------+----------------+
+	| ANALYST    | 12000.00       |
+	| CLERK      | 8300.00        |
+	| MANAGER    | 16550.00       |
+	| PRESIDENT  | 10000.00       |
+	| SALESMAN   | 11200.00       |
+	| ALL        | 58050.00       |
+	+------------+----------------+
+	6 rows selected (47.185 seconds)
+   
+   
+   8. Display dept-wise total salary along with total salary of all employees.
+   
+   	SELECT deptno, SUM(sal) AS dept_total
+	FROM emp_staging
+	GROUP BY deptno
+
+	UNION ALL
+
+	SELECT NULL, SUM(sal)
+	FROM emp_staging;
+	
+	INFO  : Total MapReduce CPU Time Spent: 9 seconds 550 msec
+	INFO  : Completed executing command(queryId=sav_20260424153637_5a37064b-43cf-4a5e-a5bd-b2fae0ab8248); Time taken: 45.293 seconds
+	INFO  : OK
+	+-------------+-----------------+
+	| _u1.deptno  | _u1.dept_total  |
+	+-------------+-----------------+
+	| 10          | 17500.00        |
+	| 20          | 21750.00        |
+	| 30          | 18800.00        |
+	| NULL        | 58050.00        |
+	+-------------+-----------------+
+	4 rows selected (45.511 seconds)
+
+   
+   9. Display per dept job-wise total salary along with total salary of all employees.
+   
+   	SELECT deptno, job, SUM(sal) AS total
+	FROM emp_staging
+	GROUP BY deptno, job
+
+	UNION ALL
+
+	SELECT NULL, NULL, SUM(sal)
+	FROM emp_staging;
+	
+	INFO  : Total MapReduce CPU Time Spent: 9 seconds 640 msec
+	INFO  : Completed executing command(queryId=sav_20260424154425_9a01fbc1-dc9b-43d7-8ec0-ce90627599ff); Time taken: 55.566 seconds
+	INFO  : OK
+	+-------------+------------+------------+
+	| _u1.deptno  |  _u1.job   | _u1.total  |
+	+-------------+------------+------------+
+	| 20          | ANALYST    | 12000.00   |
+	| 10          | CLERK      | 2600.00    |
+	| 20          | CLERK      | 3800.00    |
+	| 30          | CLERK      | 1900.00    |
+	| 10          | MANAGER    | 4900.00    |
+	| 20          | MANAGER    | 5950.00    |
+	| 30          | MANAGER    | 5700.00    |
+	| 10          | PRESIDENT  | 10000.00   |
+	| 30          | SALESMAN   | 11200.00   |
+	| NULL        | NULL       | 58050.00   |
+	+-------------+------------+------------+
+	10 rows selected (55.735 seconds)
+   
+   
+   10. Display number of employees recruited per year in descending order of employee count.
+   
+   	SELECT YEAR(hire) AS year, COUNT(*) AS emp_count
+	FROM emp_staging
+	GROUP BY YEAR(hire)
+	ORDER BY emp_count DESC;
+	
+	INFO  : Total MapReduce CPU Time Spent: 6 seconds 60 msec
+	INFO  : Completed executing command(queryId=sav_20260424160123_24fe1ae4-0298-46fe-91a2-4d660fd57558); Time taken: 31.455 seconds
+	INFO  : OK
+	+-------+------------+
+	| year  | emp_count  |
+	+-------+------------+
+	| 1981  | 20         |
+	| 1982  | 4          |
+	| 1983  | 2          |
+	| 1980  | 2          |
+	+-------+------------+
+	4 rows selected (31.646 seconds)
+   
+   
+   11. Display unique job roles who gets commission.
+   
+   	SELECT DISTINCT job
+	FROM emp_staging
+	WHERE comm IS NOT NULL AND comm > 0;
+	
+	INFO  : Total MapReduce CPU Time Spent: 3 seconds 840 msec
+	INFO  : Completed executing command(queryId=sav_20260424160532_ed3447f3-ec9a-4816-9a4d-3708946be16c); Time taken: 15.111 seconds
+	INFO  : OK
+	+-----------+
+	|    job    |
+	+-----------+
+	| SALESMAN  |
+	+-----------+
+	1 row selected (15.284 seconds)
+
+   
+   
+   12. Display dept name in which there is no employee (using sub-query).
+   
+   	SELECT DISTINCT dname
+	FROM dept_staging
+	WHERE deptno NOT IN (
+	    SELECT DISTINCT deptno FROM emp_staging
+	);
+   
+   	INFO  : Total MapReduce CPU Time Spent: 12 seconds 580 msec
+	INFO  : Completed executing command(queryId=sav_20260424160633_c7292268-cffb-421b-a2ba-4de4e027c58e); Time taken: 78.995 seconds
+	INFO  : OK
+	+-------------+
+	|    dname    |
+	+-------------+
+	| OPERATIONS  |
+	+-------------+
+	1 row selected (79.259 seconds)
+
+   
+   13. Display emp-name, dept-name, salary, total salary of that dept
+   (using sub-query).
+   
+   	SELECT e.ename, d.dname, e.sal,
+	    (SELECT SUM(sal) 
+	     FROM emp_staging 
+	     WHERE deptno = e.deptno) AS dept_total
+	FROM emp_staging e
+	JOIN dept_staging d
+	ON e.deptno = d.deptno;
+	
+	INFO  : Total MapReduce CPU Time Spent: 5 seconds 350 msec
+	INFO  : Completed executing command(queryId=sav_20260424161438_7292cbed-09f0-4374-b303-b620b6b64f6e); Time taken: 29.277 seconds
+	INFO  : OK
+	+----------+-------------+----------+-------------+
+	| e.ename  |   d.dname   |  e.sal   | dept_total  |
+	+----------+-------------+----------+-------------+
+	| SMITH    | RESEARCH    | 800.00   | 21750.00    |
+	| SMITH    | RESEARCH    | 800.00   | 21750.00    |
+	| ALLEN    | SALES       | 1600.00  | 18800.00    |
+	| ALLEN    | SALES       | 1600.00  | 18800.00    |
+	| WARD     | SALES       | 1250.00  | 18800.00    |
+	| WARD     | SALES       | 1250.00  | 18800.00    |
+	| JONES    | RESEARCH    | 2975.00  | 21750.00    |
+	| JONES    | RESEARCH    | 2975.00  | 21750.00    |
+	| MARTIN   | SALES       | 1250.00  | 18800.00    |
+	| MARTIN   | SALES       | 1250.00  | 18800.00    |
+	| BLAKE    | SALES       | 2850.00  | 18800.00    |
+	| BLAKE    | SALES       | 2850.00  | 18800.00    |
+	| CLARK    | ACCOUNTING  | 2450.00  | 17500.00    |
+	| CLARK    | ACCOUNTING  | 2450.00  | 17500.00    |
+	| SCOTT    | RESEARCH    | 3000.00  | 21750.00    |
+	| SCOTT    | RESEARCH    | 3000.00  | 21750.00    |
+	| KING     | ACCOUNTING  | 5000.00  | 17500.00    |
+	| KING     | ACCOUNTING  | 5000.00  | 17500.00    |
+	| TURNER   | SALES       | 1500.00  | 18800.00    |
+	| TURNER   | SALES       | 1500.00  | 18800.00    |
+	| ADAMS    | RESEARCH    | 1100.00  | 21750.00    |
+	| ADAMS    | RESEARCH    | 1100.00  | 21750.00    |
+	| JAMES    | SALES       | 950.00   | 18800.00    |
+	| JAMES    | SALES       | 950.00   | 18800.00    |
+	| FORD     | RESEARCH    | 3000.00  | 21750.00    |
+	| FORD     | RESEARCH    | 3000.00  | 21750.00    |
+	| MILLER   | ACCOUNTING  | 1300.00  | 17500.00    |
+	| MILLER   | ACCOUNTING  | 1300.00  | 17500.00    |
+	| SMITH    | RESEARCH    | 800.00   | 21750.00    |
+	| SMITH    | RESEARCH    | 800.00   | 21750.00    |
+	| ALLEN    | SALES       | 1600.00  | 18800.00    |
+	| ALLEN    | SALES       | 1600.00  | 18800.00    |
+	| WARD     | SALES       | 1250.00  | 18800.00    |
+	| WARD     | SALES       | 1250.00  | 18800.00    |
+	| JONES    | RESEARCH    | 2975.00  | 21750.00    |
+	| JONES    | RESEARCH    | 2975.00  | 21750.00    |
+	| MARTIN   | SALES       | 1250.00  | 18800.00    |
+	| MARTIN   | SALES       | 1250.00  | 18800.00    |
+	| BLAKE    | SALES       | 2850.00  | 18800.00    |
+	| BLAKE    | SALES       | 2850.00  | 18800.00    |
+	| CLARK    | ACCOUNTING  | 2450.00  | 17500.00    |
+	| CLARK    | ACCOUNTING  | 2450.00  | 17500.00    |
+	| SCOTT    | RESEARCH    | 3000.00  | 21750.00    |
+	| SCOTT    | RESEARCH    | 3000.00  | 21750.00    |
+	| KING     | ACCOUNTING  | 5000.00  | 17500.00    |
+	| KING     | ACCOUNTING  | 5000.00  | 17500.00    |
+	| TURNER   | SALES       | 1500.00  | 18800.00    |
+	| TURNER   | SALES       | 1500.00  | 18800.00    |
+	| ADAMS    | RESEARCH    | 1100.00  | 21750.00    |
+	| ADAMS    | RESEARCH    | 1100.00  | 21750.00    |
+	| JAMES    | SALES       | 950.00   | 18800.00    |
+	| JAMES    | SALES       | 950.00   | 18800.00    |
+	| FORD     | RESEARCH    | 3000.00  | 21750.00    |
+	| FORD     | RESEARCH    | 3000.00  | 21750.00    |
+	| MILLER   | ACCOUNTING  | 1300.00  | 17500.00    |
+	| MILLER   | ACCOUNTING  | 1300.00  | 17500.00    |
+	+----------+-------------+----------+-------------+
+	56 rows selected (29.549 seconds)
+
+   
+   
+   14. Display all managers and presidents along with number of (immediate) subbordinates.
+   
+   	SELECT m.ename, m.job,
+	COUNT(e.empno) AS subordinates
+	FROM emp_staging m
+	LEFT JOIN emp_staging e
+	ON m.empno = e.mgr
+	WHERE m.job IN ('MANAGER', 'PRESIDENT')
+	GROUP BY m.ename, m.job;
+   
+   	INFO  : Total MapReduce CPU Time Spent: 3 seconds 720 msec
+	INFO  : Completed executing command(queryId=sav_20260424162334_7acddc10-5bc9-4743-b8c4-631d4d5bbfa7); Time taken: 18.013 seconds
+	INFO  : OK
+	+----------+------------+---------------+
+	| m.ename  |   m.job    | subordinates  |
+	+----------+------------+---------------+
+	| BLAKE    | MANAGER    | 20            |
+	| CLARK    | MANAGER    | 4             |
+	| JONES    | MANAGER    | 8             |
+	| KING     | PRESIDENT  | 12            |
+	+----------+------------+---------------+
+	4 rows selected (18.18 seconds)
+   	
+--------------------------------------------------------------------------------   
+
+
+7. 
+Execute following queries on "emp" and "dept" dataset using CTE.
+
+   1. Find emp with max sal of each dept.
+   
+	   WITH max_sal AS (
+	    SELECT deptno, MAX(sal) AS max_sal
+	    FROM emp_staging
+	    GROUP BY deptno
+	)
+	SELECT e.empno, e.ename, e.sal, e.deptno
+	FROM emp_staging e
+	JOIN max_sal m
+	ON e.deptno = m.deptno AND e.sal = m.max_sal;
+
+	INFO  : Total MapReduce CPU Time Spent: 5 seconds 790 msec
+	INFO  : Completed executing command(queryId=sav_20260424182656_76f66a1e-d6ac-429d-aa20-13c0945baa0f); Time taken: 28.941 seconds
+	INFO  : OK
+	+----------+----------+----------+-----------+
+	| e.empno  | e.ename  |  e.sal   | e.deptno  |
+	+----------+----------+----------+-----------+
+	| 7839     | KING     | 5000.00  | 10        |
+	| 7839     | KING     | 5000.00  | 10        |
+	| 7788     | SCOTT    | 3000.00  | 20        |
+	| 7902     | FORD     | 3000.00  | 20        |
+	| 7788     | SCOTT    | 3000.00  | 20        |
+	| 7902     | FORD     | 3000.00  | 20        |
+	| 7698     | BLAKE    | 2850.00  | 30        |
+	| 7698     | BLAKE    | 2850.00  | 30        |
+	+----------+----------+----------+-----------+
+	8 rows selected (29.12 seconds)
+
+   
+   2. Find avg of deptwise total sal.
+   
+	   WITH dept_total AS (
+	    SELECT deptno, SUM(sal) AS total_sal
+	    FROM emp_staging
+	    GROUP BY deptno
+	)
+	SELECT AVG(total_sal) AS avg_dept_total
+	FROM dept_total;
+
+	INFO  : Total MapReduce CPU Time Spent: 6 seconds 150 msec
+	INFO  : Completed executing command(queryId=sav_20260424183708_89baa032-ea17-47dd-9a85-3fd5470e152f); Time taken: 31.421 seconds
+	INFO  : OK
+	+---------------------+
+	|   avg_dept_total    |
+	+---------------------+
+	| 19350.000000000000  |
+	+---------------------+
+	1 row selected (31.583 seconds)
+
+   
+   3. Compare (show side-by-side) sal of each emp with avg sal in his dept and avg sal for his job.
+   
+	   WITH dept_avg AS (
+	    SELECT deptno, AVG(sal) AS dept_avg_sal
+	    FROM emp_staging
+	    GROUP BY deptno
+	),
+	job_avg AS (
+	    SELECT job, AVG(sal) AS job_avg_sal
+	    FROM emp_staging
+	    GROUP BY job
+	)
+	SELECT 
+	    e.empno,
+	    e.ename,
+	    e.sal,
+	    d.dept_avg_sal,
+	    j.job_avg_sal
+	FROM emp_staging e
+	JOIN dept_avg d ON e.deptno = d.deptno
+	JOIN job_avg j ON e.job = j.job;
+
+
+	INFO  : Total MapReduce CPU Time Spent: 10 seconds 690 msec
+	INFO  : Completed executing command(queryId=sav_20260424185716_e19288d4-290a-4f51-924a-7619f28291ef); Time taken: 60.898 seconds
+	INFO  : OK
+	+----------+----------+----------+------------------------------+------------------------------+
+	| e.empno  | e.ename  |  e.sal   |        d.dept_avg_sal        |        j.job_avg_sal         |
+	+----------+----------+----------+------------------------------+------------------------------+
+	| 7782     | CLARK    | 2450.00  | 2916.6666666666666666666667  | 2758.3333333333333333333333  |
+	| 7839     | KING     | 5000.00  | 2916.6666666666666666666667  | 5000.0000000000000000000000  |
+	| 7934     | MILLER   | 1300.00  | 2916.6666666666666666666667  | 1037.5000000000000000000000  |
+	| 7782     | CLARK    | 2450.00  | 2916.6666666666666666666667  | 2758.3333333333333333333333  |
+	| 7839     | KING     | 5000.00  | 2916.6666666666666666666667  | 5000.0000000000000000000000  |
+	| 7934     | MILLER   | 1300.00  | 2916.6666666666666666666667  | 1037.5000000000000000000000  |
+	| 7369     | SMITH    | 800.00   | 2175.0000000000000000000000  | 1037.5000000000000000000000  |
+	| 7566     | JONES    | 2975.00  | 2175.0000000000000000000000  | 2758.3333333333333333333333  |
+	| 7788     | SCOTT    | 3000.00  | 2175.0000000000000000000000  | 3000.0000000000000000000000  |
+	| 7876     | ADAMS    | 1100.00  | 2175.0000000000000000000000  | 1037.5000000000000000000000  |
+	| 7902     | FORD     | 3000.00  | 2175.0000000000000000000000  | 3000.0000000000000000000000  |
+	| 7369     | SMITH    | 800.00   | 2175.0000000000000000000000  | 1037.5000000000000000000000  |
+	| 7566     | JONES    | 2975.00  | 2175.0000000000000000000000  | 2758.3333333333333333333333  |
+	| 7788     | SCOTT    | 3000.00  | 2175.0000000000000000000000  | 3000.0000000000000000000000  |
+	| 7876     | ADAMS    | 1100.00  | 2175.0000000000000000000000  | 1037.5000000000000000000000  |
+	| 7902     | FORD     | 3000.00  | 2175.0000000000000000000000  | 3000.0000000000000000000000  |
+	| 7499     | ALLEN    | 1600.00  | 1566.6666666666666666666667  | 1400.0000000000000000000000  |
+	| 7521     | WARD     | 1250.00  | 1566.6666666666666666666667  | 1400.0000000000000000000000  |
+	| 7654     | MARTIN   | 1250.00  | 1566.6666666666666666666667  | 1400.0000000000000000000000  |
+	| 7698     | BLAKE    | 2850.00  | 1566.6666666666666666666667  | 2758.3333333333333333333333  |
+	| 7844     | TURNER   | 1500.00  | 1566.6666666666666666666667  | 1400.0000000000000000000000  |
+	| 7900     | JAMES    | 950.00   | 1566.6666666666666666666667  | 1037.5000000000000000000000  |
+	| 7499     | ALLEN    | 1600.00  | 1566.6666666666666666666667  | 1400.0000000000000000000000  |
+	| 7521     | WARD     | 1250.00  | 1566.6666666666666666666667  | 1400.0000000000000000000000  |
+	| 7654     | MARTIN   | 1250.00  | 1566.6666666666666666666667  | 1400.0000000000000000000000  |
+	| 7698     | BLAKE    | 2850.00  | 1566.6666666666666666666667  | 2758.3333333333333333333333  |
+	| 7844     | TURNER   | 1500.00  | 1566.6666666666666666666667  | 1400.0000000000000000000000  |
+	| 7900     | JAMES    | 950.00   | 1566.6666666666666666666667  | 1037.5000000000000000000000  |
+	+----------+----------+----------+------------------------------+------------------------------+
+	28 rows selected (61.213 seconds)
+
+
+   
+   4. Divide emps by category -- Poor < 1500, 1500 <= Middle <= 2500, Rich > 2500. Hint: CASE ... WHEN. Count emps for each category.
+   
+	   WITH categorized AS (
+	    SELECT 
+		CASE 
+		    WHEN sal < 1500 THEN 'POOR'
+		    WHEN sal BETWEEN 1500 AND 2500 THEN 'MIDDLE'
+		    ELSE 'RICH'
+		END AS category
+	    FROM emp_staging
+	)
+	SELECT category, COUNT(*) AS emp_count
+	FROM categorized
+	GROUP BY category;
+
+	INFO  : Total MapReduce CPU Time Spent: 3 seconds 350 msec
+	INFO  : Completed executing command(queryId=sav_20260425081527_9d92005c-f873-4b32-b2e3-e232de380352); Time taken: 17.302 seconds
+	INFO  : OK
+	+-----------+------------+
+	| category  | emp_count  |
+	+-----------+------------+
+	| MIDDLE    | 6          |
+	| POOR      | 12         |
+	| RICH      | 10         |
+	+-----------+------------+
+	3 rows selected (19.384 seconds)
+      
+   
+   5. Display emps with category (as above), empno, ename, sal and dname.
+   
+	   WITH categorized AS (
+	    SELECT 
+		e.empno,
+		e.ename,
+		e.sal,
+		e.deptno,
+		CASE 
+		    WHEN sal < 1500 THEN 'POOR'
+		    WHEN sal BETWEEN 1500 AND 2500 THEN 'MIDDLE'
+		    ELSE 'RICH'
+		END AS category
+	    FROM emp_staging e
+	)
+	SELECT 
+	    DISTINCT c.empno,
+	    c.ename,
+	    c.sal,
+	    c.category,
+	    d.dname
+	FROM categorized c
+	JOIN dept_staging d
+	ON c.deptno = d.deptno;
+
+	INFO  : Total MapReduce CPU Time Spent: 3 seconds 490 msec
+	INFO  : Completed executing command(queryId=sav_20260425081708_b4161cba-83c9-438c-bd1b-cdcb28fddf78); Time taken: 19.043 seconds
+	INFO  : OK
+	+----------+----------+----------+-------------+-------------+
+	| c.empno  | c.ename  |  c.sal   | c.category  |   d.dname   |
+	+----------+----------+----------+-------------+-------------+
+	| 7369     | SMITH    | 800.00   | POOR        | RESEARCH    |
+	| 7499     | ALLEN    | 1600.00  | MIDDLE      | SALES       |
+	| 7521     | WARD     | 1250.00  | POOR        | SALES       |
+	| 7566     | JONES    | 2975.00  | RICH        | RESEARCH    |
+	| 7654     | MARTIN   | 1250.00  | POOR        | SALES       |
+	| 7698     | BLAKE    | 2850.00  | RICH        | SALES       |
+	| 7782     | CLARK    | 2450.00  | MIDDLE      | ACCOUNTING  |
+	| 7788     | SCOTT    | 3000.00  | RICH        | RESEARCH    |
+	| 7839     | KING     | 5000.00  | RICH        | ACCOUNTING  |
+	| 7844     | TURNER   | 1500.00  | MIDDLE      | SALES       |
+	| 7876     | ADAMS    | 1100.00  | POOR        | RESEARCH    |
+	| 7900     | JAMES    | 950.00   | POOR        | SALES       |
+	| 7902     | FORD     | 3000.00  | RICH        | RESEARCH    |
+	| 7934     | MILLER   | 1300.00  | POOR        | ACCOUNTING  |
+	+----------+----------+----------+-------------+-------------+
+	14 rows selected (19.337 seconds)
+
+   
+   6. Count number of emps in each dept for each category (as above).	
+   
+	   WITH categorized AS (
+	    SELECT 
+		deptno,
+		CASE 
+		    WHEN sal < 1500 THEN 'POOR'
+		    WHEN sal BETWEEN 1500 AND 2500 THEN 'MIDDLE'
+		    ELSE 'RICH'
+		END AS category
+	    FROM emp_staging
+	)
+	SELECT 
+	    deptno,
+	    category,
+	    COUNT(*) AS emp_count
+	FROM categorized
+	GROUP BY deptno, category
+	ORDER BY deptno;
+
+	INFO  : Total MapReduce CPU Time Spent: 5 seconds 610 msec
+	INFO  : Completed executing command(queryId=sav_20260425081750_af6bd685-bd8e-4a23-bad3-37c496189842); Time taken: 34.251 seconds
+	INFO  : OK
+	+---------+-----------+------------+
+	| deptno  | category  | emp_count  |
+	+---------+-----------+------------+
+	| 10      | RICH      | 2          |
+	| 10      | POOR      | 2          |
+	| 10      | MIDDLE    | 2          |
+	| 20      | RICH      | 6          |
+	| 20      | POOR      | 4          |
+	| 30      | RICH      | 2          |
+	| 30      | POOR      | 6          |
+	| 30      | MIDDLE    | 4          |
+	+---------+-----------+------------+
+	8 rows selected (34.419 seconds)
+   
+---------------------------------------------------------------------------------
+
+
+
+8.
+Execute following queries for books.csv dataset.
+
+   1. Create table "books_staging" and load books.csv in it.
+   
+	CREATE TABLE books_staging(
+	id INT,
+	name STRING,
+	author STRING,
+	subject STRING,
+	price DOUBLE
+	)
+	ROW FORMAT DELIMITED
+	FIELDS TERMINATED BY ','
+	STORED AS TEXTFILE;
+
+	LOAD DATA LOCAL INPATH '/home/sav/Desktop/BigData/data/books.csv' INTO TABLE books_staging;
+   
+   
+   2. Create table "books_orc" as transactional table.
+   
+	CREATE TABLE books_orc(
+	id INT,
+	name STRING,
+	author STRING,
+	subject STRING,
+	price DOUBLE
+	)
+	STORED AS ORC
+	TBLPROPERTIES('transactional'='true');
+
+	INSERT INTO books_orc
+	SELECT * FROM books_staging;
+
+   
+   3. Create a materialized view for summary -- Subjectwise average book price.
+   
+   	CREATE MATERIALIZED VIEW mv_subject_avg_price
+	AS
+	SELECT subject, AVG(price) AS avg_price
+	FROM books_orc
+	GROUP BY subject;
+
+	INFO  : Executing command(queryId=sav_20260425090755_94d04dbc-573d-48f9-abf2-ec8ddb495b2e): select * from mv_subject_avg_price
+	INFO  : Completed executing command(queryId=sav_20260425090755_94d04dbc-573d-48f9-abf2-ec8ddb495b2e); Time taken: 0.001 seconds
+	INFO  : OK
+	+-------------------------------+---------------------------------+
+	| mv_subject_avg_price.subject  | mv_subject_avg_price.avg_price  |
+	+-------------------------------+---------------------------------+
+	| C Programming                 | 242.20275                       |
+	| C++ Programming               | 675.214                         |
+	| Java Programming              | 519.67                          |
+	| Operating Systems             | 447.3836666666666               |
+	+-------------------------------+---------------------------------+
+	4 rows selected (0.261 seconds)
+
+   
+   4. Display a report that shows subject and average price in descending order -- on materialized view.
+   
+	SELECT subject, avg_price
+	FROM mv_subject_avg_price
+	ORDER BY avg_price DESC;
+
+	INFO  : Total MapReduce CPU Time Spent: 2 seconds 760 msec
+	INFO  : Completed executing command(queryId=sav_20260425091334_af18aca9-3064-47c7-8769-d8584b54c65d); Time taken: 13.113 seconds
+	INFO  : OK
+	+--------------------+--------------------+
+	|      subject       |     avg_price      |
+	+--------------------+--------------------+
+	| C++ Programming    | 675.214            |
+	| Java Programming   | 519.67             |
+	| Operating Systems  | 447.3836666666666  |
+	| C Programming      | 242.20275          |
+	+--------------------+--------------------+
+	4 rows selected (13.305 seconds)
+
+
+   5. Create a new file newbooks.csv.
+      ```
+      20,Atlas Shrugged,Ayn Rand,Novel,723.90
+      21,The Fountainhead,Ayn Rand,Novel,923.80
+      22,The Archer,Paulo Cohelo,Novel,623.94
+      23,The Alchemist,Paulo Cohelo,Novel,634.80
+      ```      
+      
+   6. Upload the file newbooks.csv into books_staging.
+   
+   	LOAD DATA LOCAL INPATH '/home/sav/Desktop/BigData/data/newbooks.csv'
+	INTO TABLE books_staging;
+
+   
+   7. Insert "new" records from books_staging into books_orc.
+   
+	INSERT INTO books_orc
+	SELECT s.*
+	FROM books_staging s
+	LEFT JOIN books_orc o
+	ON s.id = o.id
+	WHERE o.id IS NULL;
+   
+   
+   8. Display a report that shows subject and average price in descending order -- on materialized view. -- Are new books visible in report?
+   
+	SELECT subject, avg_price
+	FROM mv_subject_avg_price
+	ORDER BY avg_price DESC;
+
+	INFO  : Total MapReduce CPU Time Spent: 2 seconds 830 msec
+	INFO  : Completed executing command(queryId=sav_20260425091518_0361fd53-ba37-4561-98bc-761ec2416c93); Time taken: 13.919 seconds
+	INFO  : OK
+	+--------------------+--------------------+
+	|      subject       |     avg_price      |
+	+--------------------+--------------------+
+	| C++ Programming    | 675.214            |
+	| Java Programming   | 519.67             |
+	| Operating Systems  | 447.3836666666666  |
+	| C Programming      | 242.20275          |
+	+--------------------+--------------------+
+	4 rows selected (14.054 seconds)
+	-- NO
+   
+   
+   9. Rebuild the materialized view.
+   
+   	ALTER MATERIALIZED VIEW mv_subject_avg_price REBUILD;
+   
+   
+   10. Display a report that shows subject and average price in descending order -- on materialized view. -- Are new books visible in report?
+   
+	SELECT subject, avg_price
+	FROM mv_subject_avg_price
+	ORDER BY avg_price DESC;
+
+	INFO  : Total MapReduce CPU Time Spent: 2 seconds 700 msec
+	INFO  : Completed executing command(queryId=sav_20260425092425_d45354eb-837b-46dc-806c-c7b94a47f511); Time taken: 13.737 seconds
+	INFO  : OK
+	+--------------------+--------------------+
+	|      subject       |     avg_price      |
+	+--------------------+--------------------+
+	| Novel              | 726.6099999999999  |
+	| C++ Programming    | 675.214            |
+	| Java Programming   | 519.67             |
+	| Operating Systems  | 447.3836666666666  |
+	| C Programming      | 242.20275          |
+	+--------------------+--------------------+
+	5 rows selected (13.917 seconds)
+
+	-- YES
+   
+   
+   11. Increase price of all Java books by 10% in books_orc.
+   
+	UPDATE books_orc
+	SET price = price * 1.10
+	WHERE subject = 'Java Programming';
+   
+   
+   12. Rebuild the materialized view.
+   
+   	ALTER MATERIALIZED VIEW mv_subject_avg_price REBUILD;
+   
+   
+   13. Display a report that shows subject and average price in descending order -- on materialized view. -- Are new price changes visible in report?
+   
+	SELECT subject, avg_price
+	FROM mv_subject_avg_price
+	ORDER BY avg_price DESC;
+
+	INFO  : Total MapReduce CPU Time Spent: 2 seconds 770 msec
+	INFO  : Completed executing command(queryId=sav_20260425093015_0d3e29be-3fb2-48b4-a59b-f8e079e276e8); Time taken: 14.911 seconds
+	INFO  : OK
+	+--------------------+--------------------+
+	|      subject       |     avg_price      |
+	+--------------------+--------------------+
+	| Novel              | 726.6099999999999  |
+	| C++ Programming    | 675.214            |
+	| Java Programming   | 571.6370000000001  |
+	| Operating Systems  | 447.3836666666666  |
+	| C Programming      | 242.20275          |
+	+--------------------+--------------------+
+	5 rows selected (15.087 seconds)
+
+	-- YES
+   
+   
+   14. Delete all Java books.
+   
+	DELETE FROM books_orc
+	WHERE subject = 'Java Programming';   
+   
+   
+   15. Rebuild the materialized view.
+   
+   	ALTER MATERIALIZED VIEW mv_subject_avg_price REBUILD;
+   
+   16. Display a report that shows subject and average price in descending order -- on materialized view. -- Are new price changes visible in report?
+   
+	SELECT subject, avg_price
+	FROM mv_subject_avg_price
+	ORDER BY avg_price DESC;
+
+	INFO  : Total MapReduce CPU Time Spent: 2 seconds 760 msec
+	INFO  : Completed executing command(queryId=sav_20260425093222_b81877aa-7025-46c8-9f75-dddea0008755); Time taken: 14.881 seconds
+	INFO  : OK
+	+--------------------+--------------------+
+	|      subject       |     avg_price      |
+	+--------------------+--------------------+
+	| Novel              | 726.6099999999999  |
+	| C++ Programming    | 675.214            |
+	| Operating Systems  | 447.3836666666666  |
+	| C Programming      | 242.20275          |
+	+--------------------+--------------------+
+	4 rows selected (15.047 seconds)
+
+   

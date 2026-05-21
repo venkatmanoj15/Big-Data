@@ -1,0 +1,624 @@
+1. Clean NCDC data and write year, temperature and quality data into mysql table.
+
+from pyspark import StorageLevel
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import *
+
+# create spark session
+spark = SparkSession.builder\
+            .appName("q1")\
+            .config("spark.checkpoint.dir", "/tmp/ckpt")\
+            .getOrCreate()
+
+# load ncdc data in text format
+ncdc_path = "/home/sav/Desktop/BigData/data/ncdc/"
+ncdc = spark.read\
+            .text(ncdc_path)
+
+# use regexp_extract() to get year, temperature and quality
+regex = r"^.{15}([0-9]{4}).{68}([-\+][0-9]{4})([0-9]).*$"
+data = ncdc\
+        .withColumn("yr", regexp_extract("value", regex, 1).cast("SHORT"))\
+        .withColumn("temp", regexp_extract("value", regex, 2).cast("SHORT"))\
+        .withColumn("quality", regexp_extract("value", regex, 3).cast("BYTE"))\
+        .drop("value")\
+	.where("quality IN (0, 1, 2, 4, 5, 9) AND temp != 9999")
+	
+data.show()
+
++----+----+-------+
+|  yr|temp|quality|
++----+----+-------+
+|1914|-100|      1|
+|1914| -94|      1|
+|1914| -72|      1|
+|1914|-200|      1|
+|1914|-122|      1|
+|1914| -78|      1|
+|1914|-106|      1|
+|1914|-156|      1|
+|1914|-167|      1|
+|1914|-322|      1|
+|1914|-300|      1|
+|1914|-278|      1|
+|1914|-261|      1|
+|1914|-194|      1|
+|1914|-294|      1|
+|1914|-133|      1|
+|1914|-150|      1|
+|1914|-244|      1|
+|1914|-256|      1|
+|1914|-294|      1|
++----+----+-------+
+only showing top 20 rows
+
+
+data.write \
+    .format("jdbc") \
+    .option("url", "jdbc:mysql://localhost:3306/bda") \
+    .option("driver", "com.mysql.cj.jdbc.Driver") \
+    .option("dbtable", "ncdc_data") \
+    .option("user", "root") \
+    .option("password", "manager") \
+    .mode("overwrite") \
+    .save()
+                
+                
+                
+2. Read ncdc data from mysql table and print average temperature per year in DESC order.
+
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import avg, col
+
+spark = SparkSession.builder \
+    .appName("Read MySQL NCDC") \
+    .getOrCreate()
+
+# Read from MySQL
+df = spark.read \
+    .format("jdbc") \
+    .option("url", "jdbc:mysql://localhost:3306/bda") \
+    .option("driver", "com.mysql.cj.jdbc.Driver") \
+    .option("dbtable", "ncdc_data") \
+    .option("user", "root") \
+    .option("password", "manager") \
+    .load()
+
+# Ensure correct types
+df = df.withColumn("yr", col("yr").cast("int")) \
+       .withColumn("temp", col("temp").cast("int"))
+
+# Compute average temperature per year
+result_df = df.groupBy("yr") \
+    .agg((avg("temp") / 10).alias("avg_temp")) \
+    .orderBy(col("avg_temp").desc())
+
+# Show result
+result_df.show()
+
++----+------------------+
+|  yr|          avg_temp|
++----+------------------+
+|1903| 4.824174473967132|
+|1906|4.7083485568140295|
+|1901|   4.6698507007922|
+|1920| 4.350866783013379|
+|1905|  4.33322664228014|
+|1910|3.5558665794637014|
+|1904|3.3322242479489517|
+|1907|3.1764145760849662|
+|1918|3.1351966122202057|
+|1911| 3.071904512067156|
+|1913|2.9958786491127647|
+|1914|2.9817932296431837|
+|1908| 2.880607441154138|
+|1919| 2.760514965364005|
+|1909|2.6579429329794295|
+|1917|2.2895140080045744|
+|1902| 2.165955826351866|
+|1916|2.1423937871174052|
+|1912|1.6801145236855803|
+|1915|0.5098548073625243|
++----+------------------+
+
+----------------------------------------------------------------------------------------------
+
+
+3. Load Fire Service Calls Dataset into Spark Managed Table (on beeline).
+
+4. Load Fire Service Calls (Sample dataset) into Databricks Free edition with pre-defined schema. Repeat all 10 Hive assignments on that dataset. Do the assignments using SQL syntax as well as Dataframe syntax. Use Linux command below to create sample dataset.
+   - terminal> shuf -n 100000 Fire_Department_Calls_for_Service.csv > Fire_Service_Calls_Sample.csv
+   
+   
+CREATE TABLE fire_calls_staging(
+  call_number STRING,
+  unit_id STRING,
+  incident_number STRING,
+  call_type STRING,
+  call_date STRING,
+  watch_date STRING,
+  received_dttm STRING,
+  entry_dttm STRING,
+  dispatch_dttm STRING,
+  response_dttm STRING,
+  on_scene_dttm STRING,
+  transport_dttm STRING,
+  hospital_dttm STRING,
+  call_final_disposition STRING,
+  available_dttm STRING,
+  address STRING,
+  city STRING,
+  zipcode STRING,
+  battalion STRING,
+  station_area STRING,
+  box STRING,
+  original_priority STRING,
+  priority STRING,
+  final_priority STRING,
+  als_unit STRING,
+  call_type_group STRING,
+  num_alarms STRING,
+  unit_type STRING,
+  unit_seq STRING,
+  fire_prevention_district STRING,
+  supervisor_district STRING,
+  neighborhood STRING,
+  row_id STRING,
+  case_location STRING
+)
+ROW FORMAT DELIMITED
+FIELDS TERMINATED BY ','
+STORED AS TEXTFILE;   
+
+LOAD DATA LOCAL INPATH '/home/sav/Downloads/Fire_Department_Calls_for_Service.csv'
+INTO TABLE fire_calls_staging;
+
+CREATE TABLE fire_calls AS
+SELECT
+  call_type,
+  zipcode,
+  neighborhood,
+
+  try_to_timestamp(dispatch_dttm, 'MM/dd/yyyy hh:mm:ss a') AS dispatch_time,
+
+  try_to_timestamp(response_dttm, 'MM/dd/yyyy hh:mm:ss a') AS response_time,
+
+  try_to_date(call_date, 'MM/dd/yyyy') AS call_date
+
+FROM fire_calls_staging;
+
+select * from fire_calls limit 5;
++-------------------+----------+------------------------+------------------------+------------------------+-------------+
+|     call_type     | zipcode  |      neighborhood      |     dispatch_time      |     response_time      |  call_date  |
++-------------------+----------+------------------------+------------------------+------------------------+-------------+
+| Medical Incident  | 94102    | Tenderloin             | 2001-05-19 07:17:36.0  | 2001-05-19 07:18:37.0  | 2001-05-19  |
+| Alarms            | 94127    | West of Twin Peaks     | 2001-06-27 05:07:02.0  | 2001-06-27 05:10:08.0  | 2001-06-27  |
+| Structure Fire    | 94124    | Bayview Hunters Point  | 2001-05-23 16:35:52.0  | 2001-05-23 16:37:15.0  | 2001-05-23  |
+| Medical Incident  | 94102    | Hayes Valley           | 2001-05-19 16:27:26.0  | 2001-05-19 16:29:37.0  | 2001-05-19  |
+| Alarms            | 94121    | Seacliff               | 2001-06-05 01:33:44.0  | 2001-06-05 01:36:29.0  | 2001-06-05  |
++-------------------+----------+------------------------+------------------------+------------------------+-------------+
+5 rows selected (0.297 seconds)
+
+
+
+from pyspark.sql.functions import *
+
+df = spark.read.csv("/home/sav/Downloads/Fire_Department_Calls_for_Service.csv", header=True, inferSchema=True)
+
+df = df.withColumn("dispatch_time", to_timestamp("Dispatch DtTm", "MM/dd/yyyy hh:mm:ss a")) \
+       .withColumn("response_time", to_timestamp("Response DtTm", "MM/dd/yyyy hh:mm:ss a")) \
+       .withColumn("call_date", to_date("Call Date", "MM/dd/yyyy"))
+       
+       
+       
+1. How many distinct types of calls were made to the ﬁre department? 
+
+SELECT COUNT(DISTINCT call_type) FROM fire_calls;
+
+df.select("Call Type").distinct().count()
+
+
+2. What are distinct types of calls made to the ﬁre department? 
+
+SELECT DISTINCT call_type FROM fire_calls;
+
+df.select("Call Type").distinct().show()
+
++--------------------+                                                          
+|           Call Type|
++--------------------+
+|Elevator / Escala...|
+|         Marine Fire|
+|  Aircraft Emergency|
+|Confined Space / ...|
+|Structure Fire / ...|
+|      Administrative|
+|              Alarms|
+|Odor (Strange / U...|
+|Citizen Assist / ...|
+|              HazMat|
+|Watercraft in Dis...|
+|           Explosion|
+|           Oil Spill|
+|        Vehicle Fire|
+|  Suspicious Package|
+|Extrication / Ent...|
+|               Other|
+|        Outside Fire|
+|   Traffic Collision|
+|       Assist Police|
++--------------------+
+only showing top 20 rows
+
+
+
+
+3. Find out all responses for delayed times greater than 5 mins? 
+
+SELECT *
+FROM fire_calls
+WHERE (unix_timestamp(response_time) - unix_timestamp(dispatch_time)) / 60 > 5;
+
+df.filter((unix_timestamp("response_time") - unix_timestamp("dispatch_time"))/60 > 5).show()
+
+
++-----------+-------+---------------+----------------+----------+----------+--------------------+--------------------+--------------------+--------------------+--------------------+--------------+-------------+----------------------+--------------------+--------------------+-------------+-------------------+---------+------------+----+-----------------+--------+--------------+--------+--------------------+----------------+---------+------------------------------+------------------------+-------------------+------------------------------------+-------------+--------------------+----------+--------------------+----------------------+-------------------+-------------------+----------+
+|Call Number|Unit ID|Incident Number|       Call Type| Call Date|Watch Date|       Received DtTm|          Entry DtTm|       Dispatch DtTm|       Response DtTm|       On Scene DtTm|Transport DtTm|Hospital DtTm|Call Final Disposition|      Available DtTm|             Address|         City|Zipcode of Incident|Battalion|Station Area| Box|Original Priority|Priority|Final Priority|ALS Unit|     Call Type Group|Number of Alarms|Unit Type|Unit sequence in call dispatch|Fire Prevention District|Supervisor District|Neighborhooods - Analysis Boundaries|        RowID|       case_location|data_as_of|      data_loaded_at|Analysis Neighborhoods|      dispatch_time|      response_time| call_date|
++-----------+-------+---------------+----------------+----------+----------+--------------------+--------------------+--------------------+--------------------+--------------------+--------------+-------------+----------------------+--------------------+--------------------+-------------+-------------------+---------+------------+----+-----------------+--------+--------------+--------+--------------------+----------------+---------+------------------------------+------------------------+-------------------+------------------------------------+-------------+--------------------+----------+--------------------+----------------------+-------------------+-------------------+----------+
+|   81510202|    M43|        8046485|Medical Incident|05/30/2008|05/30/2008|05/30/2008 01:32:...|05/30/2008 01:33:...|05/30/2008 01:35:...|05/30/2008 01:45:...|                NULL|          NULL|         NULL|                 Other|05/30/2008 01:48:...|1200 Block of NOE ST|           SF|              94114|      B06|          11|0554|                2|       2|             2|    true|                NULL|               1|    MEDIC|                             4|                       6|                  8|                          Noe Valley|081510202-M43|POINT (-122.43174...|      NULL|11/30/2023 09:35:...|                    22|2008-05-30 13:35:04|2008-05-30 13:45:48|2008-05-30|
+|   90910081|    M17|        9026701|Medical Incident|04/01/2009|04/01/2009|04/01/2009 08:27:...|04/01/2009 08:29:...|04/01/2009 08:31:...|04/01/2009 08:40:...|                NULL|          NULL|         NULL|                 Other|                NULL|100 Block of ALBI...|           SF|              94110|      B02|          07|5247|                2|       2|             2|    true|                NULL|               1|    MEDIC|                             3|                       2|                  8|                             Mission|090910081-M17|POINT (-122.42280...|      NULL|11/30/2023 09:35:...|                    20|2009-04-01 08:31:18|2009-04-01 08:40:04|2009-04-01|
+|  100430310|     81|       10013319|Medical Incident|02/12/2010|02/12/2010|02/12/2010 06:29:...|02/12/2010 06:33:...|02/12/2010 06:34:...|02/12/2010 06:52:...|                NULL|          NULL|         NULL|                 Other|                NULL|     CAPP ST/22ND ST|           SF|              94110|      B06|          07|5472|                3|       3|             3|    true|                NULL|               1|    MEDIC|                             2|                       6|                  9|                             Mission| 100430310-81|POINT (-122.41765...|      NULL|11/30/2023 09:35:...|                    20|2010-02-12 18:34:38|2010-02-12 18:52:02|2010-02-12|
+|  102750212|    E36|       10087385|          HazMat|10/02/2010|10/02/2010|10/02/2010 02:10:...|10/02/2010 02:11:...|10/02/2010 02:11:...|10/02/2010 02:17:...|                NULL|          NULL|         NULL|                 Other|10/02/2010 02:47:...|100 Block of EDDY ST|           SF|              94102|      B03|          01|1453|                3|       3|             3|    true|                NULL|               1|   ENGINE|                             7|                       3|                  6|                          Tenderloin|102750212-E36|POINT (-122.41014...|      NULL|11/30/2023 09:35:...|                    36|2010-10-02 14:11:12|2010-10-02 14:17:40|2010-10-02|
+|  101280087|     96|       10039672|Medical Incident|05/08/2010|05/07/2010|05/08/2010 07:38:...|05/08/2010 07:40:...|05/08/2010 07:41:...|05/08/2010 07:48:...|                NULL|          NULL|         NULL|                 Other|05/08/2010 07:49:...|  16TH ST/MISSION ST|           SF|              94103|      B02|          07|5236|                2|       2|             2|    true|                NULL|               1|    MEDIC|                             3|                       2|                  9|                             Mission| 101280087-96|POINT (-122.41966...|      NULL|11/30/2023 09:35:...|                    20|2010-05-08 07:41:51|2010-05-08 07:48:38|2010-05-08|
+|  102680359|     83|       10085055|Medical Incident|09/25/2010|09/25/2010|09/25/2010 06:31:...|09/25/2010 06:32:...|09/25/2010 06:50:...|09/25/2010 07:02:...|                NULL|          NULL|         NULL|                 Other|                NULL|1700 Block of NOR...|           SF|              94123|      B04|          16|3455|                2|       2|             2|    true|                NULL|               1|    MEDIC|                             3|                       4|                  2|                              Marina| 102680359-83|POINT (-122.43601...|      NULL|11/30/2023 09:35:...|                    13|2010-09-25 18:50:30|2010-09-25 19:02:49|2010-09-25|
+|  111270149|    B06|       11042014|           Other|05/07/2011|05/07/2011|05/07/2011 12:20:...|05/07/2011 12:23:...|05/07/2011 12:23:...|05/07/2011 12:29:...|05/07/2011 12:32:...|          NULL|         NULL|                 Other|                NULL|2400 Block of MIS...|           SF|              94110|      B06|          07|5446|                3|       3|             3|   false|                NULL|               1|    CHIEF|                             2|                       6|                  9|                             Mission|111270149-B06|POINT (-122.41888...|      NULL|11/30/2023 09:35:...|                    20|2011-05-07 12:23:53|2011-05-07 12:29:14|2011-05-07|
+|  112080254|    B04|       11068744|          Alarms|07/27/2011|07/27/2011|07/27/2011 04:51:...|07/27/2011 04:51:...|07/27/2011 04:52:...|07/27/2011 04:57:...|                NULL|          NULL|         NULL|                  Fire|07/27/2011 05:02:...|1100 Block of BUS...|           SF|              94109|      B01|          41|1542|                3|       3|             3|   false|                NULL|               1|    CHIEF|                             3|                       4|                  3|                            Nob Hill|112080254-B04|POINT (-122.41618...|      NULL|11/30/2023 09:35:...|                    21|2011-07-27 16:52:00|2011-07-27 16:57:50|2011-07-27|
+|  112920043|    E05|       11096788|Medical Incident|10/19/2011|10/18/2011|10/19/2011 03:44:...|10/19/2011 03:47:...|10/19/2011 03:48:...|10/19/2011 03:57:...|                NULL|          NULL|         NULL|                 Other|                NULL|600 Block of EDDY ST|           SF|              94109|      B02|          03|1643|                1|       1|             2|    true|                NULL|               1|   ENGINE|                             2|                       2|                  6|                          Tenderloin|112920043-E05|POINT (-122.41836...|      NULL|11/30/2023 09:35:...|                    36|2011-10-19 03:48:47|2011-10-19 03:57:51|2011-10-19|
+|  123360189|    E09|       12111727|  Structure Fire|12/01/2012|12/01/2012|12/01/2012 12:50:...|12/01/2012 12:50:...|12/01/2012 12:51:...|12/01/2012 02:11:...|                NULL|          NULL|         NULL|                 Other|                NULL|   GREAT HY/SLOAT BL|           SF|              94132|      B08|          19|8713|                3|       3|             3|    true|                Fire|               2|   ENGINE|                            39|                       8|                  7|                           Lakeshore|123360189-E09|POINT (-122.50671...|      NULL|11/30/2023 09:35:...|                    16|2012-12-01 12:51:07|2012-12-01 14:11:42|2012-12-01|
+|  142462773|    T03|       14085762|          Alarms|09/03/2014|09/03/2014|09/03/2014 05:01:...|09/03/2014 05:02:...|09/03/2014 05:03:...|09/03/2014 05:09:...|09/03/2014 05:09:...|          NULL|         NULL|                  Fire|09/03/2014 05:09:...|1600 Block of CLA...|San Francisco|              94109|      B04|          41|1634|                3|       3|             3|   false|               Alarm|               1|    TRUCK|                             2|                       4|                  3|                            Nob Hill|142462773-T03|POINT (-122.42021...|      NULL|11/30/2023 09:35:...|                    21|2014-09-03 17:03:13|2014-09-03 17:09:48|2014-09-03|
+|  141671321|    B10|       14057577|          Alarms|06/16/2014|06/16/2014|06/16/2014 11:59:...|06/16/2014 12:01:...|06/16/2014 12:01:...|06/16/2014 12:06:...|                NULL|          NULL|         NULL|                  Fire|06/16/2014 12:07:...|300 Block of CLIP...|San Francisco|              94114|      B06|          11|5546|                3|       3|             3|   false|               Alarm|               1|    CHIEF|                             3|                       6|                  8|                          Noe Valley|141671321-B10|POINT (-122.43274...|      NULL|11/30/2023 09:35:...|                    22|2014-06-16 12:01:22|2014-06-16 12:06:43|2014-06-16|
+|  143231705|    B04|       14114366|          Alarms|11/19/2014|11/19/2014|11/19/2014 01:34:...|11/19/2014 01:36:...|11/19/2014 01:36:...|11/19/2014 01:42:...|11/19/2014 01:42:...|          NULL|         NULL|                  Fire|11/19/2014 01:42:...|2400 Block of VAL...|San Francisco|              94123|      B04|          16|3654|                3|       3|             3|   false|               Alarm|               1|    CHIEF|                             3|                       4|                  2|                     Pacific Heights|143231705-B04|POINT (-122.43759...|      NULL|11/30/2023 09:35:...|                    30|2014-11-19 13:36:49|2014-11-19 13:42:25|2014-11-19|
+|  143281114|    B04|       14116224|          Alarms|11/24/2014|11/24/2014|11/24/2014 09:51:...|11/24/2014 09:52:...|11/24/2014 09:54:...|11/24/2014 10:00:...|11/24/2014 10:00:...|          NULL|         NULL|                  Fire|11/24/2014 10:00:...| 0 Block of MILEY ST|San Francisco|              94123|      B04|          16|4313|                3|       3|             3|   false|               Alarm|               1|    CHIEF|                             2|                       4|                  2|                              Marina|143281114-B04|POINT (-122.44535...|      NULL|11/30/2023 09:35:...|                    13|2014-11-24 09:54:03|2014-11-24 10:00:24|2014-11-24|
+|  151810715|    B01|       15069017|          Alarms|06/30/2015|06/30/2015|06/30/2015 08:30:...|06/30/2015 08:31:...|06/30/2015 08:32:...|06/30/2015 08:37:...|                NULL|          NULL|         NULL|                  Fire|06/30/2015 08:42:...|500 Block of MONT...|San Francisco|              94111|      B01|          13|1233|                3|       3|             3|   false|               Alarm|               1|    CHIEF|                             3|                       1|                  3|                           Chinatown|151810715-B01|POINT (-122.40302...|      NULL|11/30/2023 09:35:...|                     6|2015-06-30 08:32:08|2015-06-30 08:37:19|2015-06-30|
+|  232150263|    B02|       23102587|    Outside Fire|08/03/2023|08/02/2023|08/03/2023 03:55:...|08/03/2023 03:57:...|08/03/2023 03:58:...|08/03/2023 04:03:...|                NULL|          NULL|         NULL|                  Fire|08/03/2023 04:03:...|     CAPP ST/16TH ST|San Francisco|              94110|      B02|          07|5236|                3|       3|             3|   false|                Fire|               1|    CHIEF|                             2|                       2|                  9|                             Mission|232150263-B02|POINT (-122.41869...|      NULL|11/30/2023 09:35:...|                    20|2023-08-03 03:58:10|2023-08-03 04:03:24|2023-08-03|
+|  210370391|    T01|       21016633|          Alarms|02/06/2021|02/05/2021|02/06/2021 05:28:...|02/06/2021 05:28:...|02/06/2021 05:28:...|02/06/2021 05:34:...|02/06/2021 05:34:...|          NULL|         NULL|                  Fire|02/06/2021 05:40:...| 100 Block of 6TH ST|San Francisco|              94103|      B03|          01|2251|                3|       3|             3|   false|               Alarm|               1|    TRUCK|                             2|                       3|                  6|                     South of Market|210370391-T01|POINT (-122.40787...|      NULL|11/30/2023 09:35:...|                    34|2021-02-06 05:28:58|2021-02-06 05:34:10|2021-02-06|
+|  233371239|    E13|       23162885|Medical Incident|12/03/2023|12/03/2023|12/03/2023 11:53:...|12/03/2023 11:54:...|12/03/2023 11:56:...|12/03/2023 12:02:...|12/03/2023 12:02:...|          NULL|         NULL|      Code 2 Transport|12/03/2023 12:21:...|1100 Block of GRA...|San Francisco|              94133|      B01|          02|1311|                3|       3|             3|    true|Potentially Life-...|               1|   ENGINE|                             2|                       1|                  3|                           Chinatown|233371239-E13|POINT (-122.40695...|      NULL|12/17/2023 04:36:...|                     6|2023-12-03 11:56:56|2023-12-03 12:02:14|2023-12-03|
+|  210510309|    B02|       21022709|  Structure Fire|02/20/2021|02/19/2021|02/20/2021 03:21:...|02/20/2021 03:22:...|02/20/2021 03:23:...|02/20/2021 03:28:...|02/20/2021 03:28:...|          NULL|         NULL|                  Fire|02/20/2021 05:14:...|  0 Block of CAPP ST|San Francisco|              94103|      B02|          07|5225|                3|       3|             3|   false|                Fire|               1|    CHIEF|                             6|                       2|                  9|                             Mission|210510309-B02|POINT (-122.41861...|      NULL|11/30/2023 09:35:...|                    20|2021-02-20 03:23:22|2021-02-20 03:28:37|2021-02-20|
+|  233350971|    T03|       23161777|          Alarms|12/01/2023|12/01/2023|12/01/2023 09:44:...|12/01/2023 09:45:...|12/01/2023 09:46:...|12/01/2023 09:52:...|12/01/2023 09:52:...|          NULL|         NULL|                  Fire|12/01/2023 10:04:...|200 Block of ELLI...|San Francisco|              94102|      B03|          03|1366|                3|       3|             3|   false|               Alarm|               1|    TRUCK|                             3|                       3|                  6|                          Tenderloin|233350971-T03|POINT (-122.41030...|      NULL|12/15/2023 04:33:...|                    36|2023-12-01 09:46:21|2023-12-01 09:52:57|2023-12-01|
++-----------+-------+---------------+----------------+----------+----------+--------------------+--------------------+--------------------+--------------------+--------------------+--------------+-------------+----------------------+--------------------+--------------------+-------------+-------------------+---------+------------+----+-----------------+--------+--------------+--------+--------------------+----------------+---------+------------------------------+------------------------+-------------------+------------------------------------+-------------+--------------------+----------+--------------------+----------------------+-------------------+-------------------+----------+
+only showing top 20 rows
+
+
+
+
+4. What were the most common call types? 
+
+SELECT call_type, COUNT(*) AS total
+FROM fire_calls
+GROUP BY call_type
+ORDER BY total DESC;
+
+df.groupBy("Call Type").count().orderBy(desc("count")).show()
+
++--------------------+-------+                                                  
+|           Call Type|  count|
++--------------------+-------+
+|    Medical Incident|4247943|
+|              Alarms| 720968|
+|      Structure Fire| 714873|
+|   Traffic Collision| 259541|
+|               Other| 110855|
+|Citizen Assist / ...|  96222|
+|        Outside Fire|  85967|
+|        Water Rescue|  34061|
+|Gas Leak (Natural...|  30484|
+|        Vehicle Fire|  28378|
+|   Electrical Hazard|  21907|
+|Structure Fire / ...|  18894|
+|Elevator / Escala...|  17952|
+|Smoke Investigati...|  14613|
+|Odor (Strange / U...|  13673|
+|          Fuel Spill|   7038|
+|              HazMat|   4399|
+|Industrial Accidents|   3333|
+|           Explosion|   3067|
+|Train / Rail Inci...|   1715|
++--------------------+-------+
+only showing top 20 rows
+
+
+
+5. What zip codes accounted for the most common calls? 
+
+SELECT zipcode, COUNT(*) AS total
+FROM fire_calls
+GROUP BY zipcode
+ORDER BY total DESC;
+
+df.groupBy("Zipcode of Incident").count().orderBy(desc("count")).show()
+
++-------------------+------+                                                    
+|Zipcode of Incident| count|
++-------------------+------+
+|              94102|823362|
+|              94103|798508|
+|              94109|557148|
+|              94110|534649|
+|              94124|336232|
+|              94112|297713|
+|              94115|283076|
+|              94107|251806|
+|              94122|226061|
+|              94133|221236|
+|              94117|212142|
+|              94114|190632|
+|              94118|186841|
+|              94134|174350|
+|              94121|169000|
+|              94132|154624|
+|              94105|152694|
+|              94108|145738|
+|              94123|137087|
+|              94116|136206|
++-------------------+------+
+only showing top 20 rows
+
+
+
+6. What San Francisco neighborhoods are in the zip codes 94102 and 94103? 
+
+SELECT DISTINCT neighborhood
+FROM fire_calls
+WHERE zipcode IN (94102, 94103);
+
+df.filter(col("Zipcode of Incident").isin(94102, 94103)) \
+  .select("Neighborhooods - Analysis Boundaries") \
+  .distinct().show()
+
++------------------------------------+                                          
+|Neighborhooods - Analysis Boundaries|
++------------------------------------+
+|                    Western Addition|
+|                         Mission Bay|
+|                        Hayes Valley|
+|                Financial Distric...|
+|                            Nob Hill|
+|                             Mission|
+|                          Tenderloin|
+|                        Potrero Hill|
+|                 Castro/Upper Market|
+|                     South of Market|
++------------------------------------+
+
+  
+
+7. What was the sum of all calls, average, min, and max of the call response times? 
+
+SELECT
+  SUM(unix_timestamp(response_time) - unix_timestamp(dispatch_time)) AS total_time,
+  AVG(unix_timestamp(response_time) - unix_timestamp(dispatch_time)) AS avg_time,
+  MIN(unix_timestamp(response_time) - unix_timestamp(dispatch_time)) AS min_time,
+  MAX(unix_timestamp(response_time) - unix_timestamp(dispatch_time)) AS max_time
+FROM fire_calls;
+
+df = df.withColumn("response_sec",
+                   unix_timestamp("response_time") - unix_timestamp("dispatch_time"))
+df.select(
+    sum("response_sec"),
+    avg("response_sec"),
+    min("response_sec"),
+    max("response_sec")
+).show()
+
++-----------------+-----------------+-----------------+-----------------+       
+|sum(response_sec)|avg(response_sec)|min(response_sec)|max(response_sec)|
++-----------------+-----------------+-----------------+-----------------+
+|        491423219| 81.8687072235808|           -43042|           112732|
++-----------------+-----------------+-----------------+-----------------+
+
+
+8. How many distinct years of data are in the CSV ﬁle? 
+
+SELECT COUNT(DISTINCT YEAR(call_date)) FROM fire_calls;
+
+df.select(year("call_date")).distinct().count()
+
+
+9. What week of the year in 2018 had the most ﬁre calls? 
+
+SELECT WEEKOFYEAR(call_date) AS week, COUNT(*) AS total
+FROM fire_calls
+WHERE YEAR(call_date) = 2018
+GROUP BY WEEKOFYEAR(call_date)
+ORDER BY total DESC
+LIMIT 1;
+
+df.filter(year("call_date") == 2018) \
+  .groupBy(weekofyear("call_date").alias("week")) \
+  .count() \
+  .orderBy(desc("count")) \
+  .show(1)
+  
+
+10. What neighborhoods in San Francisco had the worst response time in 2018?
+
+SELECT neighborhood,
+AVG(unix_timestamp(response_time) - unix_timestamp(dispatch_time)) AS avg_delay
+FROM fire_calls
+WHERE YEAR(call_date) = 2018
+GROUP BY neighborhood
+ORDER BY avg_delay DESC;
+
+df2018 = df.filter(year("call_date") == 2018) \
+           .withColumn("delay",
+              unix_timestamp("response_time") - unix_timestamp("dispatch_time"))
+
+df2018.groupBy("Neighborhooods - Analysis Boundaries") \
+      .avg("delay") \
+      .orderBy(desc("avg(delay)")) \
+      .show()
+      
+
++------------------------------------+------------------+                       
+|Neighborhooods - Analysis Boundaries|        avg(delay)|
++------------------------------------+------------------+
+|                     Treasure Island| 95.08146453089245|
+|                            Presidio| 87.60472751149048|
+|                        McLaren Park|  70.3899721448468|
+|                          Twin Peaks| 68.59381443298969|
+|                        Lincoln Park| 67.32539682539682|
+|                           Glen Park| 67.05533333333334|
+|                            Seacliff| 65.93142857142857|
+|                Bayview Hunters P...| 63.83905565365247|
+|                           Lakeshore| 63.80102839257769|
+|                      Bernal Heights| 63.48463114754098|
+|                              Marina| 63.44685138539043|
+|                             Portola| 63.03121711680112|
+|                           Chinatown| 62.61556845339707|
+|                   Visitacion Valley|62.403687396807925|
+|                         Mission Bay| 61.97980008329863|
+|                        Russian Hill|61.854714415231186|
+|                          Noe Valley| 61.80925221799747|
+|                  West of Twin Peaks| 61.61331646370394|
+|                        Inner Sunset| 60.84586214588445|
+|                        Potrero Hill| 60.77939819088056|
++------------------------------------+------------------+
+only showing top 20 rows
+
+
+-----------------------------------------------------------------------------------------------
+
+
+
+5. Movie recommendation using Spark dataframes.
+   - Hint: `config("spark.driver.memory", "4g")`
+
+6. Count number of movie ratings per month using sql query (using temp views).
+
+7. Implement movie recommendation system using temp views or spark sql (on beeline)
+
+
+
+from pyspark.sql import SparkSession
+from pyspark.sql.functions import *
+
+spark = SparkSession.builder \
+    .appName("MovieRecommender") \
+    .config("spark.driver.memory", "4g") \
+    .getOrCreate()
+    
+movies = spark.read.option("quote", '"').option("escape", '"').csv("/home/sav/Desktop/BigData/data/movies/movies.csv", header=True, inferSchema=True)
+
+ratings = spark.read.csv("/home/sav/Desktop/BigData/data/movies/ratings.csv", header=True, inferSchema=True)
+
+
+movie_ratings = ratings.groupBy("movieId") \
+    .agg(
+        avg("rating").alias("avg_rating"),
+        count("rating").alias("num_ratings")
+    )
+
+recommended = movie_ratings.filter(col("num_ratings") > 50) \
+    .orderBy(desc("avg_rating"))
+
+result = recommended.join(movies, "movieId") \
+    .select("movieId", "title", "avg_rating", "num_ratings")
+
+result.show(10)
+
++-------+--------------------+------------------+-----------+
+|movieId|               title|        avg_rating|num_ratings|
++-------+--------------------+------------------+-----------+
+|   1580|Men in Black (a.k...| 3.663157894736842|        190|
+|   3175| Galaxy Quest (1999)|3.5076923076923077|         65|
+|   1088|Dirty Dancing (1987)| 3.358490566037736|         53|
+|   1645|The Devil's Advoc...|3.4583333333333335|         60|
+|   1721|      Titanic (1997)| 3.332317073170732|        164|
+|    858|Godfather, The (1...|            4.4875|        200|
+|   1127|   Abyss, The (1989)| 3.612676056338028|         71|
+|   1084|Bonnie and Clyde ...|             3.875|         56|
+|  48780|Prestige, The (2006)|             4.125|         52|
+|   1339|Dracula (Bram Sto...| 3.298076923076923|         52|
++-------+--------------------+------------------+-----------+
+only showing top 10 rows
+
+
+ratings = ratings.withColumn(
+    "date",
+    from_unixtime("timestamp").cast("date")
+)
+
+movies.createOrReplaceTempView("movies")
+ratings.createOrReplaceTempView("ratings")
+
+
+SELECT
+  YEAR(date) AS year,
+  MONTH(date) AS month,
+  COUNT(*) AS total_ratings
+FROM ratings_view
+GROUP BY YEAR(date), MONTH(date)
+ORDER BY year, month;
+
+
+SELECT
+  m.movieId,
+  m.title,
+  AVG(r.rating) AS avg_rating,
+  COUNT(r.rating) AS num_ratings
+FROM ratings r
+JOIN movies m
+ON r.movieId = m.movieId
+GROUP BY m.movieId, m.title
+HAVING COUNT(r.rating) > 50
+ORDER BY avg_rating DESC
+LIMIT 10;
+
+-----------------------------------------------------------------------
+
+Beeline Hive Version:
+
+CREATE TABLE movies (
+  movieId INT,
+  title STRING,
+  genres STRING
+)
+ROW FORMAT DELIMITED
+FIELDS TERMINATED BY ',';
+
+CREATE TABLE ratings (
+  userId INT,
+  movieId INT,
+  rating DOUBLE,
+  timestamp BIGINT
+)
+ROW FORMAT DELIMITED
+FIELDS TERMINATED BY ',';
+
+LOAD DATA LOCAL INPATH '/path/movies.csv' INTO TABLE movies;
+LOAD DATA LOCAL INPATH '/path/ratings.csv' INTO TABLE ratings;
+
+
+SELECT
+  YEAR(from_unixtime(timestamp)) AS year,
+  MONTH(from_unixtime(timestamp)) AS month,
+  COUNT(*) AS total_ratings
+FROM ratings
+GROUP BY YEAR(from_unixtime(timestamp)),
+         MONTH(from_unixtime(timestamp))
+ORDER BY year, month;
+
+
+SELECT
+  m.movieId,
+  m.title,
+  AVG(r.rating) AS avg_rating,
+  COUNT(*) AS num_ratings
+FROM ratings r
+JOIN movies m
+ON r.movieId = m.movieId
+GROUP BY m.movieId, m.title
+HAVING COUNT(*) > 50
+ORDER BY avg_rating DESC
+LIMIT 10;
+
